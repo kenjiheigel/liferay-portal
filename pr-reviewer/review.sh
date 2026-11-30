@@ -393,16 +393,57 @@ $(awk 'FNR == 1 && NR > 1 {print ""} {print}' ${rule_files})
 
 $(cat ${work_dir}/review.diff)"
 
+	# The instructions and the style guide are the same for every group, so
+	# they go in the system prompt; the rules and the diff go on stdin.
+
+	echo "${prompt%%# Rules*}" > ${work_dir}/${group_label}.system
+
+	local message="# Rules${prompt#*# Rules}"
+	local previous_cost=0
+	local session=(--no-session-persistence)
+
+	# With LIFERAY_PR_REVIEWER_STATE set, the first run saves each group's
+	# session and a later run resumes it with only the new diff, so the
+	# rules are read from the cache instead of being written again.
+
+	if [ -n "${LIFERAY_PR_REVIEWER_STATE:-}" ]
+	then
+		mkdir -p "${LIFERAY_PR_REVIEWER_STATE}"
+
+		local session_file="${LIFERAY_PR_REVIEWER_STATE}/${group_label}.session"
+
+		if [ -s "${session_file}" ]
+		then
+			previous_cost=$(cat "${LIFERAY_PR_REVIEWER_STATE}/${group_label}.cost" 2> /dev/null || echo 0)
+			session=(--resume $(cat "${session_file}"))
+			message="The branch changed after fixes. Review this new diff from scratch against the same rules. Report every violation it still contains, including ones you reported before.
+
+# Diff
+
+$(cat ${work_dir}/review.diff)"
+		else
+			local session_id=$(cat /proc/sys/kernel/random/uuid)
+
+			echo ${session_id} > "${session_file}"
+
+			session=(--session-id ${session_id})
+		fi
+	fi
+
 	local raw
 
-	raw=$(echo "${prompt}" | claude \
+	raw=$(echo "${message}" | CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 claude "${session[@]}" \
 		--add-dir ${repo_root} \
+		--append-system-prompt-file ${work_dir}/${group_label}.system \
+		--exclude-dynamic-system-prompt-sections \
 		--allowed-tools "Bash(git grep:*)" Grep Read \
 		--json-schema "${_JSON_SCHEMA}" \
 		--model ${_MODEL} \
-		--no-session-persistence \
 		--output-format json \
 		--print \
+		--strict-mcp-config \
+		--setting-sources project \
+		--disable-slash-commands \
 		--tools Bash Grep Read 2> ${work_dir}/${group_label}.err || true)
 
 	if ! echo "${raw}" | jq --exit-status ".structured_output | has(\"violations\")" > /dev/null 2>&1
@@ -414,10 +455,18 @@ $(cat ${work_dir}/review.diff)"
 		return 0
 	fi
 
+	if [ -n "${LIFERAY_PR_REVIEWER_STATE:-}" ]
+	then
+		echo "${raw}" | jq --raw-output '.total_cost_usd // 0' > "${LIFERAY_PR_REVIEWER_STATE}/${group_label}.cost"
+	fi
+
+	# A resumed session reports its cumulative cost.
+
 	echo "${raw}" | jq \
+		--argjson previous_cost ${previous_cost} \
 		--arg group ${group_label} \
 		--argjson seconds $(($(date +%s) - seconds)) \
-		'{chance: (if ((.structured_output.violations // []) | length) > 0 then (.structured_output.chance // 0) else 0 end), cost: (.total_cost_usd // 0), group: $group, seconds: $seconds, tokens: {cache_read: (.usage.cache_read_input_tokens // 0), cache_write: (.usage.cache_creation_input_tokens // 0), input: (.usage.input_tokens // 0), output: (.usage.output_tokens // 0)}, violations: (.structured_output.violations // [])}' > ${group_json}
+		'{chance: (if ((.structured_output.violations // []) | length) > 0 then (.structured_output.chance // 0) else 0 end), cost: ((.total_cost_usd // 0) - $previous_cost), group: $group, seconds: $seconds, tokens: {cache_read: (.usage.cache_read_input_tokens // 0), cache_write: (.usage.cache_creation_input_tokens // 0), input: (.usage.input_tokens // 0), output: (.usage.output_tokens // 0)}, violations: (.structured_output.violations // [])}' > ${group_json}
 }
 
 function _write_diff_file {

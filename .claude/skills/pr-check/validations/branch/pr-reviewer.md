@@ -26,11 +26,29 @@ Review the branch diff against the rules in `${REVIEWER_HOME}/rules`:
 ```bash
 LOG=$(mktemp)
 LOG_ERROR=$(mktemp)
+export LIFERAY_PR_REVIEWER_STATE=$(git -C "${REPO_ROOT}" rev-parse --absolute-git-dir)/pr-reviewer-state
+
+for session_file in "${LIFERAY_PR_REVIEWER_STATE}"/*.session
+do
+	[ -f "${session_file}" ] && find ~/.claude/projects -name "$(cat "${session_file}").jsonl" -delete
+done
+
+rm -fr "${LIFERAY_PR_REVIEWER_STATE}"
 
 (cd "${REPO_ROOT}" && "${REVIEWER_HOME}/review.sh" --json "${MERGE_BASE}..HEAD" > "${LOG}" 2> "${LOG_ERROR}")
 ```
 
 The exit status is the verdict. `0` with a nonempty `reviewed_files` list is a clean diff, so report **PASS** and quote how many files the list holds. `0` with an empty list means that every changed file was generated, frontend, or ignored, so report **NOT VERIFIED** and say that the reviewer had nothing to review. `2` means the reviewer could not run, most often because the `claude` CLI is not on the PATH, so report **NOT VERIFIED** and quote `${LOG_ERROR}`. `1` means violations, and the log holds one JSON object whose `violations` array has an entry for each violation, with `file`, `line`, `rule`, `message`, and `fix`. A group that returned no verdict is named in `${LOG_ERROR}` even then, and the run reports the violations the other groups found. When it is, report **NOT VERIFIED** in place of a **PASS** and quote it.
+
+Keep the findings where a calling agent can read them:
+
+```bash
+mkdir -p "${REPO_ROOT}/build/pr-check"
+
+cp "${LOG}" "${REPO_ROOT}/build/pr-check/pr-reviewer.json"
+```
+
+**Check-only run.** When the runner says the run is check-only, apply no fix, make no commit, and skip the rerun and everything below up to the notes. Judge each violation by reading the rule file `${REVIEWER_HOME}/rules/<rule>-*.md` and the code around the line, as the rerun does. Report **FAIL** when at least one violation still applies and return those violations with the still-flags note below, and report **PASS** when you dismissed every one. Return the dismissed violations with the false-positive note below. Then delete the saved sessions as described below. The agent that invoked pr-check holds the context of the change, so it applies the fixes, not this run.
 
 Apply the fixes. For each violation, read the rule file `${REVIEWER_HOME}/rules/<rule>-*.md` and the code around the line, then make the change the `fix` describes. A `fix` that starts with `Verify:` is one the reviewer was not sure about, so confirm it against the rule and the surrounding code first, and leave the code alone when the rule does not apply. Skip a `fix` that SourceFormatter would revert; the reviewer marks those with `SourceFormatter is authoritative`. Never edit a file that carries an `@generated` marker.
 
@@ -47,9 +65,12 @@ When at least one fix was applied, commit as the **Autocommit** section says, th
 ```bash
 LOG_RERUN=$(mktemp)
 LOG_RERUN_ERROR=$(mktemp)
+export LIFERAY_PR_REVIEWER_STATE=$(git -C "${REPO_ROOT}" rev-parse --absolute-git-dir)/pr-reviewer-state
 
 (cd "${REPO_ROOT}" && "${REVIEWER_HOME}/review.sh" --json "${MERGE_BASE}..HEAD" > "${LOG_RERUN}" 2> "${LOG_RERUN_ERROR}")
 ```
+
+Both runs use the same `LIFERAY_PR_REVIEWER_STATE` directory, so the rerun resumes each group's session and pays only for the new diff. When the directory is missing, the rerun works as a fresh review at the full cost.
 
 Report **PASS** when the rerun exits `0`. Report **NOT VERIFIED** when it exits `2`, quote `${LOG_RERUN_ERROR}`, and say in the note that the fixes in the `<TICKET> Apply pr-reviewer rules` commit were not reviewed again. Keep that commit, since each fix in it was checked against its rule before it was applied. When the rerun exits `1`, judge each violation it flags the way the first round does, by reading the rule file and the code around the line, but apply no fix. A violation you already dismissed in the same file under the same rule stays dismissed. Report **FAIL** when at least one violation still applies, and return those violations as the note below. Report **PASS** when you dismissed every one. Do not start a second round of fixes, since a violation the first round did not resolve needs the developer's judgment, and a loop of automated rounds can chase a false positive indefinitely.
 
@@ -59,6 +80,19 @@ Report **PASS** when the rerun exits `0`. Report **NOT VERIFIED** when it exits 
 | File | Line | Rule | Violation | Fix |
 | --- | --- | --- | --- | --- |
 | <file> | <line> | <rule> | <message> | <fix> |
+```
+
+When the reviewer is done, whether or not it reran, delete the saved sessions and the state directory:
+
+```bash
+LIFERAY_PR_REVIEWER_STATE=$(git -C "${REPO_ROOT}" rev-parse --absolute-git-dir)/pr-reviewer-state
+
+for session_file in "${LIFERAY_PR_REVIEWER_STATE}"/*.session
+do
+	[ -f "${session_file}" ] && find ~/.claude/projects -name "$(cat "${session_file}").jsonl" -delete
+done
+
+rm -fr "${LIFERAY_PR_REVIEWER_STATE}"
 ```
 
 When no fix was applied, skip the rerun. Report **FAIL** with the same note when at least one violation applies and could not be fixed, and report **PASS** when you dismissed every violation as a false positive.

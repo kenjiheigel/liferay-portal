@@ -1,7 +1,7 @@
 ---
 
 allowed-tools: [Agent, Bash, Edit, Glob, Grep, Read, Skill, Write]
-argument-hint: "[--skip-pr-reviewer <reason>]"
+argument-hint: "[--check-only] [--skip-pr-reviewer <reason>]"
 description: Check that a PR is ready to be sent for review.
 name: pr-check
 
@@ -119,6 +119,8 @@ The **Forward Target** is the repository `ci:forward` merges a pull request into
 ### Arguments
 
 `--skip-pr-reviewer` skips the [PR Reviewer](validations/branch/pr-reviewer.md) validation for this run. A skip requires a reason: take it from the text following the flag when present, otherwise prompt the developer for one. Do not dispatch the validation, and leave it out of the Pass 1 estimate. List it in the Results Summary as `NOT VERIFIED` with the note `**PR Reviewer was skipped with --skip-pr-reviewer.** <reason>`, so that the skip and its reason travel into the PR description. Without the flag, run PR Reviewer whenever it fires.
+
+`--check-only` makes PR Reviewer report its violations without fixing or committing them, for an agent that invokes pr-check after its own fixes and applies the fixes itself, with the context of the change. Tell the PR Reviewer subagent that the run is check-only. Every other validation runs as usual, including the formatter and generator autocommits, since their repairs are mechanical; the calling agent pulls those commits from the `autocommits` list in `results.json`.
 
 ### Diff
 
@@ -325,7 +327,9 @@ When a precondition fails, stop the run. Dispatch no validation, publish no Resu
 
 The rules below divide in two. Dispatch, ordering, handoffs, the ledger, and the overall state belong to this runner. Reading a log, judging a result, and reporting a note belong to the subagent, which never sees this document and is told only what it needs.
 
-Start every fired validation in the ledger at `NOT RUN`, then spawn one subagent for each, of type `pr-check-validation`, defined in [pr-check-validation.md](../../agents/pr-check-validation.md), which runs on Sonnet. A subagent spawned without that type inherits your model instead. **Give it only the `## Command` and `## Autocommit` sections of its validation.** Pass each section whole, from its heading to the next `## ` heading, and never through a line cap such as `head`, `tail`, or a fixed line range: a truncated section reads as complete, the subagent cannot know what it lost, and nothing downstream recovers it. A validation with no `## Autocommit` section makes no commit, so say so rather than leaving the subagent to infer it from an absence. That says nothing about the working tree, since a validation without one can still build and leave output behind. Record one of the results below, and capture any note the command directs it to return. Tell the subagent to run every command in the foreground and to return only once it has a verdict. A subagent that starts a build in the background and returns while it runs hands back no verdict, and nothing reports the build's result afterward. Do not halt on a failure, so the developer sees the full picture.
+Start every fired validation in the ledger at `NOT RUN`, then spawn one subagent for each, except the read-only branch scanners described below, of type `pr-check-validation`, defined in [pr-check-validation.md](../../agents/pr-check-validation.md), which runs on Sonnet. A subagent spawned without that type inherits your model instead. **Give it only the `## Command` and `## Autocommit` sections of its validation.** Pass each section whole, from its heading to the next `## ` heading, and never through a line cap such as `head`, `tail`, or a fixed line range: a truncated section reads as complete, the subagent cannot know what it lost, and nothing downstream recovers it. A validation with no `## Autocommit` section makes no commit, so say so rather than leaving the subagent to infer it from an absence. That says nothing about the working tree, since a validation without one can still build and leave output behind. Record one of the results below, and capture any note the command directs it to return. Tell the subagent to run every command in the foreground and to return only once it has a verdict. A subagent that starts a build in the background and returns while it runs hands back no verdict, and nothing reports the build's result afterward. Do not halt on a failure, so the developer sees the full picture. Wait for subagents through their completion notifications only. Never schedule a wake-up, timer or cron job (ScheduleWakeup, CronCreate) as a fallback: a pending wake-up keeps a headless run alive until it fires, and in an interactive session it fires after the run has ended. Bounding a hung run is the caller's job, through a timeout on the whole run.
+
+Batch the read-only branch scanners, which are the validations under `validations/branch/` that have no `## Autocommit` section, into **one** `pr-check-validation` subagent rather than one each. A subagent's fixed context costs more than a scanner's own work, so twelve subagents pay that fixed cost twelve times for a few greps. Dispatch the batch **first**, before any validation that autocommits, and have it pin `git rev-parse HEAD` at the start and read that commit, not the working tree. A scanner that runs after PR Reviewer or Source Format has committed would check the repaired tree rather than the branch the developer wrote, so its verdict would depend on dispatch order. Give the batch each scanner's `## Command` section whole, under that scanner's name, with the same instructions a single validation gets. It returns one verdict, with its decisive lines, per scanner, and the ledger records each verdict separately. A scanner whose verdict is missing from the batch's reply never ran, so it stays `NOT RUN`: dispatch it once on its own, and if that returns no verdict either, its row stays `NOT RUN` and fails the run. A scanner that ran is not the same as one the batch skipped, and only a scanner that ran can be `NOT VERIFIED`. Before you write the Results Summary, check it against the ledger: each batched scanner keeps its own row, so the table has exactly one row for every fired validation that did not end `NOT APPLICABLE`.
 
 A validation returns one of five results:
 
@@ -349,7 +353,9 @@ Run a validation that autocommits with **nothing else that writes to the working
 
 A validation may hand off to another, as **Per-Module Compile** does when its deploy set grows past the point where one full build is cheaper. Run the validation it names, give the table that validation's row and result, and mark the one that handed off `NOT VERIFIED`. Pass 1 selects on the changed paths alone and cannot see a set Pass 2 derives, so a handoff is the only way those branches run.
 
-An autocommit can change the diff, so recompute the ledger after a validation whose commit may add a path Pass 1 never saw, as Baseline's `packageinfo` and `bnd.bnd` repairs do, and dispatch whatever newly fires. Skip it after a validation that can only touch paths the branch already changed, such as a formatter running in current branch mode, since its commit cannot widen the diff.
+An autocommit can change the diff, so recompute the ledger after a validation whose commit may add a path Pass 1 never saw, as Baseline's `packageinfo` and `bnd.bnd` repairs do, and dispatch whatever newly fires and has not already run in this pass. Recompute at most once per run, and leave anything that would fire after that `NOT RUN` rather than dispatching it, so a repair that keeps widening the diff cannot loop and the run still fails instead of passing over a check that never ran. Skip it after a validation that can only touch paths the branch already changed, such as a formatter running in current branch mode, since its commit cannot widen the diff.
+
+A scanner's verdict describes the commit the batch pinned. When a later commit makes more than formatting changes, as a PR Reviewer fix or a Baseline repair does, dispatch the batch once more, pinned to the new `HEAD`, with only the scanners whose `## Match` covers a path that commit changed, and let each new verdict replace the old one. Formatter autocommits do not count, since they cannot add the code a scanner looks for. The table then reports the tested SHA with verdicts that describe it.
 
 Tell Per-Module Compile whether Full Portal Build is in the run and, when it is, whether it succeeded, since a successful build lets it narrow its work and a failed one does not.
 
@@ -414,7 +420,7 @@ After the two passes complete, emit a Results Summary block. It is the canonical
 
 Capture the tested commit with `git rev-parse HEAD` **after** Pass 2 completes, so the SHA reflects the tree that was actually exercised — including any autocommits the validations made, such as the `<TICKET> SF` source-format commit. This is the commit the `pr` skill pushes as the PR head and the commit the webhook binds the `pr-check` status to, so a reviewer can tell whether the current head is the one that was tested.
 
-The block is the overall state and tested SHA, followed by a table with one row per **matched** validation — the validations that actually ran, in the execution order above, apart from those that returned `NOT APPLICABLE`. A workspace validation has one row for each workspace it ran for, named with the workspace in parentheses, such as `Workspace Compile (liferay-aihub-workspace)`. Validations that did not fire are omitted rather than listed as skipped, so the table reflects only what the diff exercised. When no validation fired, omit the table as well and say so in one line, since a header with no rows reads as a table that failed to render.
+The block is the overall state and tested SHA, followed by a table with one row per **matched** validation — every validation the ledger fired, including any still `NOT RUN`, in the execution order above, apart from those that returned `NOT APPLICABLE`. A workspace validation has one row for each workspace it ran for, named with the workspace in parentheses, such as `Workspace Compile (liferay-aihub-workspace)`. Validations that did not fire are omitted rather than listed as skipped, so the table reflects only what the diff exercised. When no validation fired, omit the table as well and say so in one line, since a header with no rows reads as a table that failed to render.
 
 When the branch sits on the forward target, follow the overall state with one line saying that the diff was taken against `${FORWARD_TIP}` and that the pull request goes to the forward target.
 
@@ -431,6 +437,33 @@ Name every validation that returned `NOT APPLICABLE` on one line beneath the tab
 
 Module Registration had nothing to run. The diff removes `.lfrbuild-ci` from `apps:blogs:blogs-api`, which drops the module from CI's deploy pass and breaks no build, so whether CI still needs it is the developer's judgment.
 ```
+
+Also write the result as JSON to `${REPO_ROOT}/build/pr-check/results.json`, so that a calling agent can act on it without parsing Markdown. `build/` is ignored, so an autocommit cannot sweep it in:
+
+```json
+{
+	"autocommits": [
+		{
+			"sha": "<sha>",
+			"title": "<title>"
+		}
+	],
+	"base": "<BASE_REF SHA>",
+	"check_only": false,
+	"tested_head": "<head-SHA>",
+	"validations": [
+		{
+			"findings": "build/pr-check/pr-reviewer.json",
+			"name": "PR Reviewer",
+			"note": "<note, verbatim>",
+			"verdict": "FAIL"
+		}
+	],
+	"verdict": "FAIL"
+}
+```
+
+`autocommits` lists every commit the run made, oldest first, from `git log --format='%H %s' <starting HEAD>..HEAD`. `validations` has one entry for each row of the table, with the same verdict and note; `findings` names a file with machine-readable findings when the validation wrote one.
 
 A row still `NOT RUN` when Pass 2 ends is a validation that matched the diff and never ran, which is how LPD-100427 shipped, so it stays in the table as `NOT RUN` and fails the run.
 
