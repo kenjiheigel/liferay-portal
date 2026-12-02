@@ -21,7 +21,7 @@ Run premerge checks against the current branch. The skill iterates through the v
 
 1. The Results Summary records what was tested, and [record_run.sh](record_run.sh) records what the run cost. See **Results Summary**.
 
-The subagent's rules, such as what each result means and when to commit, live in its definition, [pr-check-validation.md](../../agents/pr-check-validation.md). [testing.md](references/testing.md) describes how selection works and how to test a change to this skill.
+The subagent's rules, such as what each result means and when to commit, live in its definition, [pr-check-validation.md](../../agents/pr-check-validation.md). [contributing.md](references/contributing.md) describes how to write a validation, how selection works, and how to test a change to this skill. Read it before you change this skill or its validations.
 
 Every script but `record_run.sh` exits 0 to continue and 1 to stop. When one exits 1, stop the run, dispatch no validation, publish no Results Summary, and give the developer the message it printed, which says what to do next.
 
@@ -63,7 +63,7 @@ Run [set_up_validations.sh](set_up_validations.sh) beside this document once, as
 bash <skill directory>/set_up_validations.sh "${MERGE_BASE}"
 ```
 
-It starts by printing a line for every validation, and keeps the lines in `${REPO_ROOT}/build/pr-check/ledger.txt`: `== <file> (<count> paths)` for one that fires, followed by its `## Preconditions` and `## Time Estimate` sections, and `-- <file> (not fired)` for one that does not. A workspace validation names its workspace after the file. A validation fires when `select_paths.sh` prints a path, and a workspace validation is tried once for each workspace the branch changed, as [testing.md](references/testing.md) describes.
+It starts by printing a line for every validation, and keeps the lines in `${REPO_ROOT}/build/pr-check/ledger.txt`: `== <file> (<count> paths)` for one that fires, followed by its `## Preconditions` and `## Time Estimate` sections, and `-- <file> (not fired)` for one that does not. A workspace validation names its workspace after the file. A validation fires when `select_paths.sh` prints a path, and a workspace validation is tried once for each workspace the branch changed, as [contributing.md](references/contributing.md) describes.
 
 The validations that fired are the **ledger**, the record of what this run owes. Pass 2 builds the table from it, so a validation that fired is accounted for whether or not it ever ran.
 
