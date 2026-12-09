@@ -11,6 +11,9 @@ import com.liferay.jenkins.results.parser.ParallelExecutor;
 import java.io.File;
 import java.io.IOException;
 
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -18,12 +21,14 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
@@ -76,6 +81,78 @@ public class BuildHistoryProcessor {
 			};
 
 		return _getBuildHistories(biConsumer, duration, null, null, startTime);
+	}
+
+	public static JSONArray newDailyDataJSONArray(
+		long duration, long startTime) {
+
+		JSONArray jsonArray = new JSONArray();
+
+		jsonArray.put(
+			Arrays.asList(
+				"date", "jobName", "testSuite", "testBatchType",
+				"invokedBuilds", "invokedTopLevelBuilds", "totalDuration",
+				"topLevelDuration", "queueTime"));
+
+		Map<List<String>, DailyData> dailyDataMap = new LinkedHashMap<>();
+		List<String> dateStrings = Arrays.asList(
+			JenkinsResultsParserUtil.getDateStrings(startTime, duration));
+		Function<BuildJSONObject, String> groupByJobName = new GroupByJobName();
+		Function<BuildJSONObject, String> groupByTestBatchType =
+			new GroupByTestBatchType();
+		Function<BuildJSONObject, String> groupByTopLevelTestSuite =
+			new GroupByTopLevelTestSuite();
+
+		for (String dateString : dateStrings) {
+			List<BuildJSONObject> buildJSONObjects = new ArrayList<>();
+			List<BuildJSONObject> downstreamBuildJSONObjects =
+				new ArrayList<>();
+
+			for (BuildJSONObject buildJSONObject :
+					_getBuildJSONObjects(dateString)) {
+
+				if (buildJSONObject.isTopLevelBuild()) {
+					buildJSONObjects.add(buildJSONObject);
+				}
+				else {
+					downstreamBuildJSONObjects.add(buildJSONObject);
+				}
+			}
+
+			buildJSONObjects.addAll(downstreamBuildJSONObjects);
+
+			for (BuildJSONObject buildJSONObject : buildJSONObjects) {
+				_addDailyData(
+					buildJSONObject, dailyDataMap, dateStrings,
+					Arrays.asList(
+						groupByJobName.apply(buildJSONObject),
+						groupByTopLevelTestSuite.apply(buildJSONObject),
+						groupByTestBatchType.apply(buildJSONObject)));
+			}
+		}
+
+		for (Map.Entry<List<String>, DailyData> entry :
+				dailyDataMap.entrySet()) {
+
+			JSONArray rowJSONArray = new JSONArray(entry.getKey());
+			DailyData dailyData = entry.getValue();
+
+			rowJSONArray.put(
+				dailyData.invokedBuilds
+			).put(
+				dailyData.invokedTopLevelBuilds
+			).put(
+				dailyData.totalDuration
+			).put(
+				dailyData.topLevelDuration
+			).put(
+				dailyData.queueTime
+			);
+
+			jsonArray.put(rowJSONArray);
+		}
+
+		return jsonArray;
 	}
 
 	public static Collection<BuildHistory> newDefaultJobHistories(
@@ -232,6 +309,65 @@ public class BuildHistoryProcessor {
 
 	public static void setBaseDir(File baseDir) {
 		_baseDir = baseDir;
+	}
+
+	private static void _addDailyData(
+		BuildJSONObject buildJSONObject,
+		Map<List<String>, DailyData> dailyDataMap, List<String> dateStrings,
+		List<String> groupNames) {
+
+		long dayMillis = TimeUnit.DAYS.toMillis(1);
+		LocalDate localDate = LocalDate.parse(
+			buildJSONObject.getStartDateString(), _dateTimeFormatter);
+		long remainingDuration = buildJSONObject.getDuration();
+
+		long dayDuration = Math.min(
+			remainingDuration,
+			dayMillis - (buildJSONObject.getStartTime() % dayMillis));
+
+		boolean firstDay = true;
+		boolean topLevelBuild = buildJSONObject.isTopLevelBuild();
+
+		while (true) {
+			String dateString = localDate.format(_dateTimeFormatter);
+
+			if (dateStrings.contains(dateString)) {
+				List<String> key = new ArrayList<>();
+
+				key.add(dateString);
+				key.addAll(groupNames);
+
+				DailyData dailyData = dailyDataMap.computeIfAbsent(
+					key, dailyDataKey -> new DailyData());
+
+				if (firstDay) {
+					dailyData.invokedBuilds++;
+
+					if (topLevelBuild) {
+						dailyData.invokedTopLevelBuilds++;
+						dailyData.queueTime +=
+							buildJSONObject.getQueueDuration();
+					}
+				}
+
+				dailyData.totalDuration += dayDuration;
+
+				if (topLevelBuild) {
+					dailyData.topLevelDuration += dayDuration;
+				}
+			}
+
+			remainingDuration -= dayDuration;
+
+			if (remainingDuration <= 0) {
+				return;
+			}
+
+			firstDay = false;
+			localDate = localDate.plusDays(1);
+
+			dayDuration = Math.min(remainingDuration, dayMillis);
+		}
 	}
 
 	private static void _addToBuildHistoriesMap(
@@ -434,6 +570,8 @@ public class BuildHistoryProcessor {
 
 	private static File _baseDir;
 	private static final Properties _buildProperties;
+	private static final DateTimeFormatter _dateTimeFormatter =
+		DateTimeFormatter.ofPattern("yyyyMMdd");
 	private static final ExecutorService _executorService =
 		JenkinsResultsParserUtil.getNewThreadPoolExecutor(_THREAD_COUNT, true);
 
@@ -452,6 +590,16 @@ public class BuildHistoryProcessor {
 		_baseDir = new File(
 			_buildProperties.getProperty("archive.ci.build.data.tmp.dir"),
 			"builds");
+	}
+
+	private static class DailyData {
+
+		public long invokedBuilds;
+		public long invokedTopLevelBuilds;
+		public long queueTime;
+		public long topLevelDuration;
+		public long totalDuration;
+
 	}
 
 	private static class GroupByCategory

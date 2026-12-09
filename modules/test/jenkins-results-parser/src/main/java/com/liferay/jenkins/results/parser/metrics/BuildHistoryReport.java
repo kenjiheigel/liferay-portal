@@ -29,7 +29,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 import org.json.JSONArray;
-import org.json.JSONObject;
 
 /**
  * @author Kenji Heigel
@@ -183,29 +182,32 @@ public class BuildHistoryReport extends BaseReport {
 			outputDir);
 
 		buildHistoryReport.addFilesFromResource(
-			"dependencies/metrics/aggregate-report", "/index.html");
+			"dependencies/metrics/aggregate-report", "/css/main.css",
+			"/index.html", "/js/usage.js");
 
 		StringBuilder sb = new StringBuilder();
 
 		sb.append(_getGeneratedDateJavaScriptVariable());
-		sb.append(_getWeeklyServerDurationJavaScriptVariable());
 
 		long duration = TimeUnit.DAYS.toMillis(durationDays);
 		long startTime = _getStartTime(startDateString);
 
-		Collection<BuildHistory> buildHistories =
-			BuildHistoryProcessor.newAggregateJobHistories(duration, startTime);
-
 		sb.append(
 			_getTableDataJavaScriptVariable(
-				buildHistories, "Job Category", 1, "[Total]"));
-
-		buildHistoryReport.addFile(sb.toString(), "js/table-data.js");
+				BuildHistoryProcessor.newAggregateJobHistories(
+					duration, startTime),
+				"Job Category", 1, "[Total]"));
 
 		buildHistoryReport.addFile(
-			_getTimelineDataJavaScriptVariable(
-				buildHistories, duration, startTime),
-			"js/timeline-data.js");
+			JenkinsResultsParserUtil.combine(
+				"var dailyData = ",
+				String.valueOf(
+					BuildHistoryProcessor.newDailyDataJSONArray(
+						duration, startTime)),
+				";\n"),
+			"js/daily-data.js");
+
+		buildHistoryReport.addFile(sb.toString(), "js/table-data.js");
 
 		return buildHistoryReport;
 	}
@@ -349,27 +351,6 @@ public class BuildHistoryReport extends BaseReport {
 		}
 
 		return "var " + tableName + " = " + jsonArray.toString() + ";\n";
-	}
-
-	private static String _getTimelineDataJavaScriptVariable(
-		Collection<BuildHistory> buildHistories, long duration,
-		long startTime) {
-
-		JSONObject jsonObject = new JSONObject();
-
-		JSONArray jsonArray = new JSONArray();
-
-		for (BuildHistory buildHistory : buildHistories) {
-			jsonArray.put(buildHistory.getTimelineJSONObject());
-		}
-
-		jsonObject.put(
-			"jobTimelines", jsonArray
-		).put(
-			"time", BuildHistory.getTimeJSONArray(duration, startTime)
-		);
-
-		return "var timelineData = " + jsonObject.toString();
 	}
 
 	private static URL _getURL(String url) {
