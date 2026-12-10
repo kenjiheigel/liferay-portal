@@ -277,7 +277,7 @@ function renderBreadcrumbs() {
 
 function renderChart(selectedDates, seriesList) {
 	let metricOptionElement = document.querySelector(
-		'#usage-metric option:checked');
+		'#usage-metric option[value="' + state.metric + '"]');
 
 	let chartTitleElement = document.getElementById('usage-chart-title');
 
