@@ -16,24 +16,29 @@ function main {
 	local model=null
 	local subagent_tokens=null
 
-	if [[ ! -z ${session_file} ]]
+	if [[ ! -z ${session_file} ]] && [ -f build/pr-check/run-id.txt ]
 	then
-		main_tokens=$(_sum_tokens < "${session_file}")
-		minutes=$(jq --slurp 'map(.timestamp // empty | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) | (now - min) / 60 | round' "${session_file}")
-		model=$(jq --slurp 'map(select(.type == "assistant") | .message.model) | last' "${session_file}")
-		subagent_tokens=$(cat "$(dirname "${session_file}")/${CLAUDE_CODE_SESSION_ID}/subagents"/*.jsonl 2> /dev/null | _sum_tokens)
+		local runner_file
+		local start
+
+		read -r start runner_file < <(_get_runner "${session_file}" "pr-check run $(cat build/pr-check/run-id.txt)")
+
+		if [[ ! -z ${start} ]]
+		then
+			main_tokens=$(jq --arg start "${start}" --compact-output 'select(.timestamp >= $start)' "${runner_file}" | _sum_tokens)
+			minutes=$(jq --arg start "${start}" --null-input '(now - ($start | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601)) / 60 | round')
+			model=$(jq --arg start "${start}" --slurp 'map(select(.type == "assistant" and .timestamp >= $start) | .message.model) | last' "${runner_file}")
+			subagent_tokens=$(_sum_subagent_tokens "${session_file}" "${runner_file}" "${start}")
+		fi
 	fi
 
-	local reviewer_tokens=null
+	local reviewer_tokens
 
-	if ls build/pr-check/pr-reviewer/*.json > /dev/null 2>&1
-	then
-		reviewer_tokens=$(jq --slurp 'map(.tokens.input + .tokens.cache_write + .tokens.cache_read) | add' build/pr-check/pr-reviewer/*.json)
-	fi
+	reviewer_tokens=$(find build/pr-check/pr-reviewer -name "*.json" -newer build/pr-check/run-id.txt -exec cat {} + 2> /dev/null | jq --slurp 'map(.tokens.input + .tokens.cache_write + .tokens.cache_read) | add')
 
 	jq \
 		--arg sha "$(git rev-parse HEAD)" \
-		--arg skill "$(find "${skill_dir}" -type f -print0 | sort --zero-terminated | xargs --null cat | git hash-object --stdin)" \
+		--arg skill "$(find "${skill_dir}" -type f -print0 | LC_ALL=C sort --zero-terminated | xargs --null cat | git hash-object --stdin)" \
 		--argjson main "${main_tokens}" \
 		--argjson minutes "${minutes}" \
 		--argjson model "${model}" \
@@ -42,6 +47,53 @@ function main {
 		--compact-output \
 		--null-input \
 		'{minutes: $minutes, model: $model, sha: $sha, skill: $skill, tokens: {main: $main, reviewer: $reviewer, subagents: $subagents}}' > build/pr-check/run.json || exit 1
+}
+
+function _get_runner {
+	local candidate_file
+	local candidate_result_timestamp
+	local candidate_start
+	local result_timestamp
+	local runner_file
+	local start
+
+	for candidate_file in "${1}" "${1%.jsonl}/subagents"/agent-*.jsonl
+	do
+		grep --fixed-strings --no-messages --quiet -- "${2}" "${candidate_file}" || continue
+
+		read -r candidate_result_timestamp candidate_start < <(jq --arg line "${2}" --raw-output --slurp '. as $rows | (map(select(.type == "user") | {id: (.message.content | arrays | .[] | select(.type == "tool_result" and (tostring | contains($line))) | .tool_use_id), timestamp}) | first // empty) as $result | $rows | map(select(.type == "assistant" and any(.message.content[]?; .id? == $result.id))) | first // empty | "\($result.timestamp) \(.timestamp)"' "${candidate_file}")
+
+		if [[ ! -z ${candidate_start} ]] && [[ -z ${result_timestamp} || ${candidate_result_timestamp} < ${result_timestamp} ]]
+		then
+			result_timestamp=${candidate_result_timestamp}
+			runner_file=${candidate_file}
+			start=${candidate_start}
+		fi
+	done
+
+	echo "${start} ${runner_file}"
+}
+
+function _sum_subagent_tokens {
+	local runner_id
+
+	if [[ ${2} != ${1} ]]
+	then
+		runner_id=$(basename "${2}" .jsonl | sed "s/^agent-//")
+	fi
+
+	local agent_file
+
+	for agent_file in "${1%.jsonl}/subagents"/agent-*.jsonl
+	do
+		[[ -f ${agent_file%.jsonl}.meta.json ]] || continue
+
+		[[ $(jq --raw-output '.parentAgentId // empty' "${agent_file%.jsonl}.meta.json") == ${runner_id} ]] || continue
+
+		[[ ! $(jq --raw-output --slurp 'map(.timestamp // empty) | min // empty' "${agent_file}") < ${3} ]] || continue
+
+		cat "${agent_file}"
+	done | _sum_tokens
 }
 
 function _sum_tokens {
