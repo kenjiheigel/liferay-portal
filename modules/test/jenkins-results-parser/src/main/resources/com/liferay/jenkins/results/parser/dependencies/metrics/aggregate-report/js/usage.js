@@ -17,20 +17,6 @@ let dates = [];
 let rows = [];
 let state = null;
 
-function drill(name) {
-	if (!state.category) {
-		state.category = name;
-	}
-	else if (!state.job) {
-		state.job = name;
-	}
-	else {
-		return;
-	}
-
-	render();
-}
-
 function formatDate(date) {
 	return date.slice(0, 4) + '-' + date.slice(4, 6) + '-' + date.slice(6, 8);
 }
@@ -76,6 +62,22 @@ function getCategory(jobName) {
 	return 'Other';
 }
 
+function getDefaultStartDate() {
+	return dates[Math.max(dates.length - DEFAULT_DAYS, 0)];
+}
+
+function getGroupName(row) {
+	if (!state.category) {
+		return getCategory(row.jobName);
+	}
+
+	if (!state.job) {
+		return row.jobName;
+	}
+
+	return row[state.groupBy];
+}
+
 function getRows() {
 	let columnNames = usageData[0];
 
@@ -93,22 +95,6 @@ function getRows() {
 function getSelectedDates() {
 	return dates.filter(
 		(date) => (date >= state.startDate) && (date <= state.endDate));
-}
-
-function getDefaultStartDate() {
-	return dates[Math.max(dates.length - DEFAULT_DAYS, 0)];
-}
-
-function getGroupName(row) {
-	if (!state.category) {
-		return getCategory(row.jobName);
-	}
-
-	if (!state.job) {
-		return row.jobName;
-	}
-
-	return row[state.groupBy];
 }
 
 function getSeriesList(selectedDates) {
@@ -310,7 +296,7 @@ function renderChart(selectedDates, seriesList) {
 				let series = seriesList[elements[0].datasetIndex];
 
 				if (!series.hiddenCount) {
-					drill(series.name);
+					selectGroup(series.name);
 				}
 			},
 			plugins: {
@@ -405,9 +391,10 @@ function renderTable(selectedDates, seriesList) {
 		let rowElement = tbodyElement.insertRow();
 
 		if (!state.job && !series.hiddenCount) {
-			rowElement.classList.add('drillable');
+			rowElement.classList.add('selectable');
 
-			rowElement.addEventListener('click', () => drill(series.name));
+			rowElement.addEventListener(
+				'click', () => selectGroup(series.name));
 		}
 
 		let share = (grandTotal > 0) ? (100 * series.total / grandTotal) : 0;
@@ -425,6 +412,20 @@ function renderTable(selectedDates, seriesList) {
 			cellElement.textContent = cellText;
 		});
 	});
+}
+
+function selectGroup(name) {
+	if (!state.category) {
+		state.category = name;
+	}
+	else if (!state.job) {
+		state.job = name;
+	}
+	else {
+		return;
+	}
+
+	render();
 }
 
 if ((typeof usageData !== 'undefined') && usageData) {

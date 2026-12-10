@@ -348,13 +348,13 @@ public class BuildHistoryProcessor {
 			String dateString = localDate.format(_dateTimeFormatter);
 
 			if (dateStrings.contains(dateString)) {
-				List<String> key = new ArrayList<>();
+				List<String> usageKey = new ArrayList<>();
 
-				key.add(dateString);
-				key.addAll(groupNames);
+				usageKey.add(dateString);
+				usageKey.addAll(groupNames);
 
 				Usage usage = usageMap.computeIfAbsent(
-					key, usageKey -> new Usage());
+					usageKey, key -> new Usage());
 
 				if (firstDay) {
 					usage.invokedBuilds++;
