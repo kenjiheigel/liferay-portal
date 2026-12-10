@@ -1,16 +1,20 @@
-const BUCKET_SERIES_COLOR = '#c6cbd2';
-
 const DEFAULT_DAYS = 30;
 
-const DURATION_METRICS = ['queueTime', 'topLevelDuration', 'totalDuration'];
+const DURATION_METRICS = [
+	'duration',
+	'topLevelDuration',
+	'topLevelQueueDuration'
+];
 
-const MAX_SERIES = 10;
+const HIDDEN_SERIES_COLOR = '#c6cbd2';
+
+const MAX_VISIBLE_SERIES = 10;
 
 const MILLIS_PER_HOUR = 60 * 60 * 1000;
 
-let dailyChart = null;
-let dailyDates = [];
-let dailyRows = [];
+let barChart = null;
+let dates = [];
+let rows = [];
 let state = null;
 
 function drill(name) {
@@ -72,104 +76,108 @@ function getCategory(jobName) {
 	return 'Other';
 }
 
-function getDailyRows() {
-	let columnNames = dailyData[0];
+function getRows() {
+	let columnNames = usageData[0];
 
-	return dailyData.slice(1).map((values) => {
-		let dailyRow = {};
+	return usageData.slice(1).map((values) => {
+		let row = {};
 
 		columnNames.forEach((columnName, index) => {
-			dailyRow[columnName] = values[index];
+			row[columnName] = values[index];
 		});
 
-		return dailyRow;
+		return row;
 	});
 }
 
-function getDates() {
-	return dailyDates.filter(
+function getSelectedDates() {
+	return dates.filter(
 		(date) => (date >= state.startDate) && (date <= state.endDate));
 }
 
 function getDefaultStartDate() {
-	return dailyDates[Math.max(dailyDates.length - DEFAULT_DAYS, 0)];
+	return dates[Math.max(dates.length - DEFAULT_DAYS, 0)];
 }
 
-function getGroupName(dailyRow) {
+function getGroupName(row) {
 	if (!state.category) {
-		return getCategory(dailyRow.jobName);
+		return getCategory(row.jobName);
 	}
 
 	if (!state.job) {
-		return dailyRow.jobName;
+		return row.jobName;
 	}
 
-	return dailyRow[state.groupBy];
+	return row[state.groupBy];
 }
 
-function getSeriesList(dates) {
+function getSeriesList(selectedDates) {
 	let seriesMap = new Map();
 
-	dailyRows.forEach((dailyRow) => {
-		if ((dailyRow.date < dates[0]) ||
-			(dailyRow.date > dates[dates.length - 1])) {
+	rows.forEach((row) => {
+		if ((row.date < selectedDates[0]) ||
+			(row.date > selectedDates[selectedDates.length - 1])) {
 
 			return;
 		}
 
 		if (state.category &&
-			(getCategory(dailyRow.jobName) !== state.category)) {
+			(getCategory(row.jobName) !== state.category)) {
 
 			return;
 		}
 
-		if (state.job && (dailyRow.jobName !== state.job)) {
+		if (state.job && (row.jobName !== state.job)) {
 			return;
 		}
 
-		let name = getGroupName(dailyRow);
+		let name = getGroupName(row);
 
 		if (!seriesMap.has(name)) {
-			seriesMap.set(
-				name, {name: name, total: 0, values: dates.map(() => 0)});
+			seriesMap.set(name, {
+				name: name,
+				total: 0,
+				values: selectedDates.map(() => 0)
+			});
 		}
 
 		let series = seriesMap.get(name);
 
-		let value = dailyRow[state.metric];
+		let value = row[state.metric];
 
 		series.total += value;
-		series.values[dates.indexOf(dailyRow.date)] += value;
+		series.values[selectedDates.indexOf(row.date)] += value;
 	});
 
 	let seriesList = Array.from(seriesMap.values());
 
 	seriesList.sort((series1, series2) => series2.total - series1.total);
 
-	if (seriesList.length <= MAX_SERIES) {
+	if (seriesList.length <= MAX_VISIBLE_SERIES) {
 		return seriesList;
 	}
 
-	let bucketSeriesList = seriesList.slice(MAX_SERIES - 1);
+	let hiddenSeriesList = seriesList.slice(MAX_VISIBLE_SERIES - 1);
 
-	let bucketSeries = {
-		bucket: true,
-		name: '(' + bucketSeriesList.length + ' more)',
-		total: 0,
-		values: dates.map(() => 0)
-	};
+	let total = 0;
+	let values = selectedDates.map(() => 0);
 
-	bucketSeriesList.forEach((series) => {
-		bucketSeries.total += series.total;
+	hiddenSeriesList.forEach((series) => {
+		total += series.total;
 
 		series.values.forEach((value, index) => {
-			bucketSeries.values[index] += value;
+			values[index] += value;
 		});
 	});
 
-	seriesList = seriesList.slice(0, MAX_SERIES - 1);
+	seriesList = seriesList.slice(0, MAX_VISIBLE_SERIES - 1);
 
-	seriesList.push(bucketSeries);
+	seriesList.push({
+		hiddenCount: hiddenSeriesList.length,
+		name: '+' + hiddenSeriesList.length + ' more',
+		total: total,
+		values: values
+	});
 
 	return seriesList;
 }
@@ -180,22 +188,22 @@ function getState() {
 	return {
 		category: searchParams.get('category'),
 		endDate:
-			searchParams.get('endDate') || dailyDates[dailyDates.length - 1],
+			searchParams.get('endDate') || dates[dates.length - 1],
 		groupBy: searchParams.get('groupBy') || 'testSuite',
 		job: searchParams.get('job'),
-		metric: searchParams.get('metric') || 'totalDuration',
+		metric: searchParams.get('metric') || 'duration',
 		startDate: searchParams.get('startDate') || getDefaultStartDate()
 	};
 }
 
 function render() {
-	let dates = getDates();
+	let selectedDates = getSelectedDates();
 
-	if (dates.length === 0) {
-		state.endDate = dailyDates[dailyDates.length - 1];
+	if (selectedDates.length === 0) {
+		state.endDate = dates[dates.length - 1];
 		state.startDate = getDefaultStartDate();
 
-		dates = getDates();
+		selectedDates = getSelectedDates();
 	}
 
 	let searchParams = new URLSearchParams();
@@ -208,16 +216,17 @@ function render() {
 
 	window.history.replaceState(null, '', '?' + searchParams.toString());
 
-	let seriesList = getSeriesList(dates);
+	let seriesList = getSeriesList(selectedDates);
 
 	seriesList.forEach((series, index) => {
-		series.color = series.bucket ? BUCKET_SERIES_COLOR : getColor(index);
+		series.color =
+			series.hiddenCount ? HIDDEN_SERIES_COLOR : getColor(index);
 	});
 
 	renderBreadcrumbs();
-	renderChart(dates, seriesList);
+	renderChart(selectedDates, seriesList);
 	renderControls();
-	renderTable(dates, seriesList);
+	renderTable(selectedDates, seriesList);
 }
 
 function renderBreadcrumbs() {
@@ -266,7 +275,7 @@ function renderBreadcrumbs() {
 	});
 }
 
-function renderChart(dates, seriesList) {
+function renderChart(selectedDates, seriesList) {
 	let metricOptionElement = document.querySelector(
 		'#usage-metric option:checked');
 
@@ -275,18 +284,18 @@ function renderChart(dates, seriesList) {
 	chartTitleElement.textContent =
 		metricOptionElement.textContent + ' per Day';
 
-	if (dailyChart) {
-		dailyChart.destroy();
+	if (barChart) {
+		barChart.destroy();
 	}
 
-	dailyChart = new Chart(document.getElementById('usage-canvas'), {
+	barChart = new Chart(document.getElementById('usage-canvas'), {
 		data: {
 			datasets: seriesList.map((series) => ({
 				backgroundColor: series.color,
 				data: series.values,
 				label: series.name
 			})),
-			labels: dates.map((date) => formatDate(date))
+			labels: selectedDates.map((date) => formatDate(date))
 		},
 		options: {
 			interaction: {
@@ -300,7 +309,7 @@ function renderChart(dates, seriesList) {
 
 				let series = seriesList[elements[0].datasetIndex];
 
-				if (!series.bucket) {
+				if (!series.hiddenCount) {
 					drill(series.name);
 				}
 			},
@@ -349,27 +358,27 @@ function renderControls() {
 	startDateElement.value = formatDate(state.startDate);
 
 	[endDateElement, startDateElement].forEach((dateElement) => {
-		dateElement.max = formatDate(dailyDates[dailyDates.length - 1]);
-		dateElement.min = formatDate(dailyDates[0]);
+		dateElement.max = formatDate(dates[dates.length - 1]);
+		dateElement.min = formatDate(dates[0]);
 	});
 }
 
-function renderTable(dates, seriesList) {
-	let groupName = 'Category';
+function renderTable(selectedDates, seriesList) {
+	let groupLabel = 'Category';
 
 	if (state.job) {
-		groupName =
+		groupLabel =
 			(state.groupBy === 'testSuite') ? 'Test Suite' : 'Test Batch Type';
 	}
 	else if (state.category) {
-		groupName = 'Job Name';
+		groupLabel = 'Job Name';
 	}
 
 	let tableTitleElement = document.getElementById('usage-table-title');
 
 	tableTitleElement.textContent =
-		groupName + ' Totals From ' + formatDate(dates[0]) + ' to ' +
-			formatDate(dates[dates.length - 1]);
+		groupLabel + ' Totals From ' + formatDate(selectedDates[0]) + ' to ' +
+			formatDate(selectedDates[selectedDates.length - 1]);
 
 	let tableElement = document.getElementById('usage-table');
 
@@ -379,7 +388,7 @@ function renderTable(dates, seriesList) {
 
 	let headerRowElement = theadElement.insertRow();
 
-	[groupName, 'Total', 'Per Day', 'Share'].forEach((columnName) => {
+	[groupLabel, 'Total', 'Per Day', 'Share'].forEach((columnName) => {
 		let thElement = document.createElement('th');
 
 		thElement.textContent = columnName;
@@ -395,7 +404,7 @@ function renderTable(dates, seriesList) {
 	seriesList.forEach((series) => {
 		let rowElement = tbodyElement.insertRow();
 
-		if (!state.job && !series.bucket) {
+		if (!state.job && !series.hiddenCount) {
 			rowElement.classList.add('drillable');
 
 			rowElement.addEventListener('click', () => drill(series.name));
@@ -406,7 +415,7 @@ function renderTable(dates, seriesList) {
 		let cellTexts = [
 			series.name,
 			formatValue(series.total),
-			formatValue(series.total / dates.length),
+			formatValue(series.total / selectedDates.length),
 			share.toFixed(1) + '%'
 		];
 
@@ -418,12 +427,12 @@ function renderTable(dates, seriesList) {
 	});
 }
 
-if ((typeof dailyData !== 'undefined') && dailyData) {
-	dailyRows = getDailyRows();
+if ((typeof usageData !== 'undefined') && usageData) {
+	rows = getRows();
 
-	dailyDates = Array.from(new Set(dailyRows.map((dailyRow) => dailyRow.date)));
+	dates = Array.from(new Set(rows.map((row) => row.date)));
 
-	dailyDates.sort();
+	dates.sort();
 
 	state = getState();
 

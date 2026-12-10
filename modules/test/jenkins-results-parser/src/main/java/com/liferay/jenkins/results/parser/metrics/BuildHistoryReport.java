@@ -200,12 +200,12 @@ public class BuildHistoryReport extends BaseReport {
 
 		buildHistoryReport.addFile(
 			JenkinsResultsParserUtil.combine(
-				"var dailyData = ",
+				"var usageData = ",
 				String.valueOf(
-					BuildHistoryProcessor.newDailyDataJSONArray(
+					BuildHistoryProcessor.newUsageJSONArray(
 						duration, startTime)),
 				";\n"),
-			"js/daily-data.js");
+			"js/usage-data.js");
 
 		buildHistoryReport.addFile(sb.toString(), "js/table-data.js");
 

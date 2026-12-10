@@ -83,78 +83,6 @@ public class BuildHistoryProcessor {
 		return _getBuildHistories(biConsumer, duration, null, null, startTime);
 	}
 
-	public static JSONArray newDailyDataJSONArray(
-		long duration, long startTime) {
-
-		JSONArray jsonArray = new JSONArray();
-
-		jsonArray.put(
-			Arrays.asList(
-				"date", "jobName", "testSuite", "testBatchType",
-				"invokedBuilds", "invokedTopLevelBuilds", "totalDuration",
-				"topLevelDuration", "queueTime"));
-
-		Map<List<String>, DailyData> dailyDataMap = new LinkedHashMap<>();
-		List<String> dateStrings = Arrays.asList(
-			JenkinsResultsParserUtil.getDateStrings(startTime, duration));
-		Function<BuildJSONObject, String> groupByJobName = new GroupByJobName();
-		Function<BuildJSONObject, String> groupByTestBatchType =
-			new GroupByTestBatchType();
-		Function<BuildJSONObject, String> groupByTopLevelTestSuite =
-			new GroupByTopLevelTestSuite();
-
-		for (String dateString : dateStrings) {
-			List<BuildJSONObject> buildJSONObjects = new ArrayList<>();
-			List<BuildJSONObject> downstreamBuildJSONObjects =
-				new ArrayList<>();
-
-			for (BuildJSONObject buildJSONObject :
-					_getBuildJSONObjects(dateString)) {
-
-				if (buildJSONObject.isTopLevelBuild()) {
-					buildJSONObjects.add(buildJSONObject);
-				}
-				else {
-					downstreamBuildJSONObjects.add(buildJSONObject);
-				}
-			}
-
-			buildJSONObjects.addAll(downstreamBuildJSONObjects);
-
-			for (BuildJSONObject buildJSONObject : buildJSONObjects) {
-				_addDailyData(
-					buildJSONObject, dailyDataMap, dateStrings,
-					Arrays.asList(
-						groupByJobName.apply(buildJSONObject),
-						groupByTopLevelTestSuite.apply(buildJSONObject),
-						groupByTestBatchType.apply(buildJSONObject)));
-			}
-		}
-
-		for (Map.Entry<List<String>, DailyData> entry :
-				dailyDataMap.entrySet()) {
-
-			JSONArray rowJSONArray = new JSONArray(entry.getKey());
-			DailyData dailyData = entry.getValue();
-
-			rowJSONArray.put(
-				dailyData.invokedBuilds
-			).put(
-				dailyData.invokedTopLevelBuilds
-			).put(
-				dailyData.totalDuration
-			).put(
-				dailyData.topLevelDuration
-			).put(
-				dailyData.queueTime
-			);
-
-			jsonArray.put(rowJSONArray);
-		}
-
-		return jsonArray;
-	}
-
 	public static Collection<BuildHistory> newDefaultJobHistories(
 		long duration, long startTime) {
 
@@ -265,6 +193,75 @@ public class BuildHistoryProcessor {
 		return _getBuildHistories(biConsumer, duration, null, null, startTime);
 	}
 
+	public static JSONArray newUsageJSONArray(long duration, long startTime) {
+		JSONArray jsonArray = new JSONArray();
+
+		jsonArray.put(
+			Arrays.asList(
+				"date", "jobName", "testSuite", "testBatchType",
+				"invokedBuilds", "invokedTopLevelBuilds", "duration",
+				"topLevelDuration", "topLevelQueueDuration"));
+
+		List<String> dateStrings = Arrays.asList(
+			JenkinsResultsParserUtil.getDateStrings(startTime, duration));
+		Function<BuildJSONObject, String> groupByJobName = new GroupByJobName();
+		Function<BuildJSONObject, String> groupByTestBatchType =
+			new GroupByTestBatchType();
+		Function<BuildJSONObject, String> groupByTopLevelTestSuite =
+			new GroupByTopLevelTestSuite();
+		Map<List<String>, Usage> usageMap = new LinkedHashMap<>();
+
+		for (String dateString : dateStrings) {
+			List<BuildJSONObject> buildJSONObjects = new ArrayList<>();
+			List<BuildJSONObject> downstreamBuildJSONObjects =
+				new ArrayList<>();
+
+			for (BuildJSONObject buildJSONObject :
+					_getBuildJSONObjects(dateString)) {
+
+				if (buildJSONObject.isTopLevelBuild()) {
+					buildJSONObjects.add(buildJSONObject);
+				}
+				else {
+					downstreamBuildJSONObjects.add(buildJSONObject);
+				}
+			}
+
+			buildJSONObjects.addAll(downstreamBuildJSONObjects);
+
+			for (BuildJSONObject buildJSONObject : buildJSONObjects) {
+				_addUsage(
+					buildJSONObject, dateStrings,
+					Arrays.asList(
+						groupByJobName.apply(buildJSONObject),
+						groupByTopLevelTestSuite.apply(buildJSONObject),
+						groupByTestBatchType.apply(buildJSONObject)),
+					usageMap);
+			}
+		}
+
+		for (Map.Entry<List<String>, Usage> entry : usageMap.entrySet()) {
+			JSONArray rowJSONArray = new JSONArray(entry.getKey());
+			Usage usage = entry.getValue();
+
+			rowJSONArray.put(
+				usage.invokedBuilds
+			).put(
+				usage.invokedTopLevelBuilds
+			).put(
+				usage.duration
+			).put(
+				usage.topLevelDuration
+			).put(
+				usage.topLevelQueueDuration
+			);
+
+			jsonArray.put(rowJSONArray);
+		}
+
+		return jsonArray;
+	}
+
 	public static Collection<BuildHistory> newUtilizationBuildHistories(
 		long duration, long startTime) {
 
@@ -311,10 +308,29 @@ public class BuildHistoryProcessor {
 		_baseDir = baseDir;
 	}
 
-	private static void _addDailyData(
-		BuildJSONObject buildJSONObject,
-		Map<List<String>, DailyData> dailyDataMap, List<String> dateStrings,
-		List<String> groupNames) {
+	private static void _addToBuildHistoriesMap(
+		Collection<BuildJSONObject> buildJSONObjects,
+		Map<String, BuildHistory> buildHistoriesMap, long duration,
+		Function<BuildJSONObject, String> groupingFunction, long startTime) {
+
+		Map<String, Set<BuildJSONObject>> groupedBuildDataJSONObjectsMap =
+			_getGroupedBuildDataJSONObjectsMap(
+				buildJSONObjects, groupingFunction);
+
+		for (Map.Entry<String, Set<BuildJSONObject>> entry :
+				groupedBuildDataJSONObjectsMap.entrySet()) {
+
+			BuildHistory buildHistory = buildHistoriesMap.computeIfAbsent(
+				entry.getKey(),
+				key -> new BuildHistory(duration, key, startTime));
+
+			buildHistory.addBuildJSONObjects(entry.getValue());
+		}
+	}
+
+	private static void _addUsage(
+		BuildJSONObject buildJSONObject, List<String> dateStrings,
+		List<String> groupNames, Map<List<String>, Usage> usageMap) {
 
 		long dayMillis = TimeUnit.DAYS.toMillis(1);
 		LocalDate localDate = LocalDate.parse(
@@ -337,23 +353,23 @@ public class BuildHistoryProcessor {
 				key.add(dateString);
 				key.addAll(groupNames);
 
-				DailyData dailyData = dailyDataMap.computeIfAbsent(
-					key, dailyDataKey -> new DailyData());
+				Usage usage = usageMap.computeIfAbsent(
+					key, usageKey -> new Usage());
 
 				if (firstDay) {
-					dailyData.invokedBuilds++;
+					usage.invokedBuilds++;
 
 					if (topLevelBuild) {
-						dailyData.invokedTopLevelBuilds++;
-						dailyData.queueTime +=
+						usage.invokedTopLevelBuilds++;
+						usage.topLevelQueueDuration +=
 							buildJSONObject.getQueueDuration();
 					}
 				}
 
-				dailyData.totalDuration += dayDuration;
+				usage.duration += dayDuration;
 
 				if (topLevelBuild) {
-					dailyData.topLevelDuration += dayDuration;
+					usage.topLevelDuration += dayDuration;
 				}
 			}
 
@@ -367,26 +383,6 @@ public class BuildHistoryProcessor {
 			localDate = localDate.plusDays(1);
 
 			dayDuration = Math.min(remainingDuration, dayMillis);
-		}
-	}
-
-	private static void _addToBuildHistoriesMap(
-		Collection<BuildJSONObject> buildJSONObjects,
-		Map<String, BuildHistory> buildHistoriesMap, long duration,
-		Function<BuildJSONObject, String> groupingFunction, long startTime) {
-
-		Map<String, Set<BuildJSONObject>> groupedBuildDataJSONObjectsMap =
-			_getGroupedBuildDataJSONObjectsMap(
-				buildJSONObjects, groupingFunction);
-
-		for (Map.Entry<String, Set<BuildJSONObject>> entry :
-				groupedBuildDataJSONObjectsMap.entrySet()) {
-
-			BuildHistory buildHistory = buildHistoriesMap.computeIfAbsent(
-				entry.getKey(),
-				key -> new BuildHistory(duration, key, startTime));
-
-			buildHistory.addBuildJSONObjects(entry.getValue());
 		}
 	}
 
@@ -590,16 +586,6 @@ public class BuildHistoryProcessor {
 		_baseDir = new File(
 			_buildProperties.getProperty("archive.ci.build.data.tmp.dir"),
 			"builds");
-	}
-
-	private static class DailyData {
-
-		public long invokedBuilds;
-		public long invokedTopLevelBuilds;
-		public long queueTime;
-		public long topLevelDuration;
-		public long totalDuration;
-
 	}
 
 	private static class GroupByCategory
@@ -893,6 +879,16 @@ public class BuildHistoryProcessor {
 			private final String _string;
 
 		}
+
+	}
+
+	private static class Usage {
+
+		public long duration;
+		public long invokedBuilds;
+		public long invokedTopLevelBuilds;
+		public long topLevelDuration;
+		public long topLevelQueueDuration;
 
 	}
 
