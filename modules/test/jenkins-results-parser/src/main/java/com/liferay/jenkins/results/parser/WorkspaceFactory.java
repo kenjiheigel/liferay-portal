@@ -6,6 +6,7 @@
 package com.liferay.jenkins.results.parser;
 
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.json.JSONObject;
@@ -37,7 +38,11 @@ public class WorkspaceFactory {
 			return workspace;
 		}
 
-		if (primaryRepositoryName.matches("com-liferay-.*")) {
+		if (primaryRepositoryName.matches("com-liferay-.*") &&
+			!Objects.equals(
+				workspaceJSONObject.optString("job_name"),
+				"test-asah-acceptance-pullrequest")) {
+
 			workspace = new SubrepositoryWorkspace(workspaceJSONObject);
 		}
 		else if (primaryRepositoryName.matches("liferay-plugins(-ee)?")) {
@@ -84,7 +89,9 @@ public class WorkspaceFactory {
 				return workspace;
 			}
 
-			if (repositoryName.matches("com-liferay-.*")) {
+			if (repositoryName.matches("com-liferay-.*") &&
+				!Objects.equals(jobName, "test-asah-acceptance-pullrequest")) {
+
 				workspace = new SubrepositoryWorkspace(
 					repositoryName, upstreamBranchName, jobName);
 			}
