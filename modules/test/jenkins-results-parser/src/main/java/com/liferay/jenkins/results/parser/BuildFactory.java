@@ -153,6 +153,10 @@ public class BuildFactory {
 				buildURL, (TopLevelBuild)parentBuild);
 		}
 
+		if (jobName.equals("test-asah-acceptance-pullrequest")) {
+			return new AsahTopLevelBuild(buildURL, (TopLevelBuild)parentBuild);
+		}
+
 		if (jobName.equals("test-docker-release-pullrequest")) {
 			return new DockerReleaseTopLevelBuild(
 				buildURL, (TopLevelBuild)parentBuild);
