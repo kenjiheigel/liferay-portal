@@ -46,6 +46,12 @@ public class BuildRunnerFactory {
 		}
 
 		if ((buildRunner == null) &&
+			jobName.equals("test-asah-acceptance-pullrequest")) {
+
+			buildRunner = new AsahTopLevelBuildRunner(buildData);
+		}
+
+		if ((buildRunner == null) &&
 			jobName.startsWith("test-portal-testsuite-upstream-controller(")) {
 
 			Matcher matcher = _jobNamePattern.matcher(jobName);
