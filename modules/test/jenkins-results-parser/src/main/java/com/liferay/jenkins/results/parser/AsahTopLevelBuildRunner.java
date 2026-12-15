@@ -5,6 +5,7 @@
 
 package com.liferay.jenkins.results.parser;
 
+import java.io.File;
 import java.io.IOException;
 
 import java.util.Map;
@@ -69,6 +70,8 @@ public class AsahTopLevelBuildRunner extends BaseBuildRunner<BuildData> {
 			result = "passed";
 		}
 
+		_copyTestResults();
+
 		pullRequest.addComment(
 			JenkinsResultsParserUtil.combine(
 				"<h1>Build ", result,
@@ -82,6 +85,37 @@ public class AsahTopLevelBuildRunner extends BaseBuildRunner<BuildData> {
 
 	protected AsahTopLevelBuildRunner(BuildData buildData) {
 		super(buildData);
+	}
+
+	private void _copyTestResults() {
+		Workspace workspace = getWorkspace();
+
+		WorkspaceGitRepository workspaceGitRepository =
+			workspace.getPrimaryWorkspaceGitRepository();
+
+		BuildData buildData = getBuildData();
+
+		File testResultsDir = new File(
+			buildData.getWorkspaceDir(), "test-results");
+
+		for (File file :
+				JenkinsResultsParserUtil.findFiles(
+					workspaceGitRepository.getDirectory(), "TEST-.*\\.xml")) {
+
+			String filePath = file.getPath();
+
+			if (!filePath.contains("/build/test-results/")) {
+				continue;
+			}
+
+			try {
+				JenkinsResultsParserUtil.copy(
+					file, new File(testResultsDir, file.getName()));
+			}
+			catch (IOException ioException) {
+				throw new RuntimeException(ioException);
+			}
+		}
 	}
 
 	private String _getPullRequestURL() {
