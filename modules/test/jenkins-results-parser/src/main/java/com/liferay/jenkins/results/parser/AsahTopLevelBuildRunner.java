@@ -87,6 +87,21 @@ public class AsahTopLevelBuildRunner extends BaseBuildRunner<BuildData> {
 		super(buildData);
 	}
 
+	@Override
+	protected void updateBuildDescription() {
+		BuildData buildData = getBuildData();
+
+		buildData.setBuildDescription(
+			JenkinsResultsParserUtil.combine(
+				"<strong>",
+				buildData.getBuildParameter("GITHUB_RECEIVER_USERNAME"),
+				"</strong> - <a href=\"", _getPullRequestURL(), "\">PR#",
+				buildData.getBuildParameter("GITHUB_PULL_REQUEST_NUMBER"),
+				"</a>"));
+
+		super.updateBuildDescription();
+	}
+
 	private void _copyTestResults() {
 		Workspace workspace = getWorkspace();
 
