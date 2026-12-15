@@ -230,7 +230,7 @@ public class BuildHistoryProcessor {
 			buildJSONObjects.addAll(downstreamBuildJSONObjects);
 
 			for (BuildJSONObject buildJSONObject : buildJSONObjects) {
-				_addUsage(
+				_addToUsageMap(
 					buildJSONObject, dateStrings,
 					Arrays.asList(
 						groupByJobName.apply(buildJSONObject),
@@ -328,7 +328,7 @@ public class BuildHistoryProcessor {
 		}
 	}
 
-	private static void _addUsage(
+	private static void _addToUsageMap(
 		BuildJSONObject buildJSONObject, List<String> dateStrings,
 		List<String> groupNames, Map<List<String>, Usage> usageMap) {
 
@@ -340,9 +340,6 @@ public class BuildHistoryProcessor {
 		long dayDuration = Math.min(
 			remainingDuration,
 			dayMillis - (buildJSONObject.getStartTime() % dayMillis));
-
-		boolean firstDay = true;
-		boolean topLevelBuild = buildJSONObject.isTopLevelBuild();
 
 		while (true) {
 			String dateString = localDate.format(_dateTimeFormatter);
@@ -356,10 +353,10 @@ public class BuildHistoryProcessor {
 				Usage usage = usageMap.computeIfAbsent(
 					usageKey, key -> new Usage());
 
-				if (firstDay) {
+				if (dateString.equals(buildJSONObject.getStartDateString())) {
 					usage.invokedBuilds++;
 
-					if (topLevelBuild) {
+					if (buildJSONObject.isTopLevelBuild()) {
 						usage.invokedTopLevelBuilds++;
 						usage.topLevelQueueDuration +=
 							buildJSONObject.getQueueDuration();
@@ -368,7 +365,7 @@ public class BuildHistoryProcessor {
 
 				usage.duration += dayDuration;
 
-				if (topLevelBuild) {
+				if (buildJSONObject.isTopLevelBuild()) {
 					usage.topLevelDuration += dayDuration;
 				}
 			}
@@ -379,7 +376,6 @@ public class BuildHistoryProcessor {
 				return;
 			}
 
-			firstDay = false;
 			localDate = localDate.plusDays(1);
 
 			dayDuration = Math.min(remainingDuration, dayMillis);

@@ -1,17 +1,3 @@
-const DEFAULT_DAYS = 30;
-
-const DURATION_METRICS = [
-	'duration',
-	'topLevelDuration',
-	'topLevelQueueDuration'
-];
-
-const HIDDEN_SERIES_COLOR = '#c6cbd2';
-
-const MAX_VISIBLE_SERIES = 10;
-
-const MILLIS_PER_HOUR = 60 * 60 * 1000;
-
 let barChart = null;
 let dates = [];
 let rows = [];
@@ -22,8 +8,10 @@ function formatDate(date) {
 }
 
 function formatValue(value) {
-	if (DURATION_METRICS.includes(state.metric)) {
-		return (value / MILLIS_PER_HOUR).toFixed(1) + ' h';
+	if (['duration', 'topLevelDuration', 'topLevelQueueDuration'].includes(
+			state.metric)) {
+
+		return (value / (60 * 60 * 1000)).toFixed(1) + ' h';
 	}
 
 	return value.toLocaleString('en-US', {maximumFractionDigits: 1});
@@ -63,33 +51,7 @@ function getCategory(jobName) {
 }
 
 function getDefaultStartDate() {
-	return dates[Math.max(dates.length - DEFAULT_DAYS, 0)];
-}
-
-function getGroupName(row) {
-	if (!state.category) {
-		return getCategory(row.jobName);
-	}
-
-	if (!state.job) {
-		return row.jobName;
-	}
-
-	return row[state.groupBy];
-}
-
-function getRows() {
-	let columnNames = usageData[0];
-
-	return usageData.slice(1).map((values) => {
-		let row = {};
-
-		columnNames.forEach((columnName, index) => {
-			row[columnName] = values[index];
-		});
-
-		return row;
-	});
+	return dates[Math.max(dates.length - 30, 0)];
 }
 
 function getSelectedDates() {
@@ -117,7 +79,14 @@ function getSeriesList(selectedDates) {
 			return;
 		}
 
-		let name = getGroupName(row);
+		let name = row[state.groupBy];
+
+		if (!state.category) {
+			name = getCategory(row.jobName);
+		}
+		else if (!state.job) {
+			name = row.jobName;
+		}
 
 		if (!seriesMap.has(name)) {
 			seriesMap.set(name, {
@@ -139,11 +108,13 @@ function getSeriesList(selectedDates) {
 
 	seriesList.sort((series1, series2) => series2.total - series1.total);
 
-	if (seriesList.length <= MAX_VISIBLE_SERIES) {
+	let maxVisibleSeries = 10;
+
+	if (seriesList.length <= maxVisibleSeries) {
 		return seriesList;
 	}
 
-	let hiddenSeriesList = seriesList.slice(MAX_VISIBLE_SERIES - 1);
+	let hiddenSeriesList = seriesList.slice(maxVisibleSeries - 1);
 
 	let total = 0;
 	let values = selectedDates.map(() => 0);
@@ -156,7 +127,7 @@ function getSeriesList(selectedDates) {
 		});
 	});
 
-	seriesList = seriesList.slice(0, MAX_VISIBLE_SERIES - 1);
+	seriesList = seriesList.slice(0, maxVisibleSeries - 1);
 
 	seriesList.push({
 		hiddenCount: hiddenSeriesList.length,
@@ -166,20 +137,6 @@ function getSeriesList(selectedDates) {
 	});
 
 	return seriesList;
-}
-
-function getState() {
-	let searchParams = new URLSearchParams(window.location.search);
-
-	return {
-		category: searchParams.get('category'),
-		endDate:
-			searchParams.get('endDate') || dates[dates.length - 1],
-		groupBy: searchParams.get('groupBy') || 'testSuite',
-		job: searchParams.get('job'),
-		metric: searchParams.get('metric') || 'duration',
-		startDate: searchParams.get('startDate') || getDefaultStartDate()
-	};
 }
 
 function render() {
@@ -206,7 +163,7 @@ function render() {
 
 	seriesList.forEach((series, index) => {
 		series.color =
-			series.hiddenCount ? HIDDEN_SERIES_COLOR : getColor(index);
+			series.hiddenCount ? '#c6cbd2' : getColor(index);
 	});
 
 	renderBreadcrumbs();
@@ -429,13 +386,32 @@ function selectGroup(name) {
 }
 
 if ((typeof usageData !== 'undefined') && usageData) {
-	rows = getRows();
+	let columnNames = usageData[0];
+
+	rows = usageData.slice(1).map((values) => {
+		let row = {};
+
+		columnNames.forEach((columnName, index) => {
+			row[columnName] = values[index];
+		});
+
+		return row;
+	});
 
 	dates = Array.from(new Set(rows.map((row) => row.date)));
 
 	dates.sort();
 
-	state = getState();
+	let searchParams = new URLSearchParams(window.location.search);
+
+	state = {
+		category: searchParams.get('category'),
+		endDate: searchParams.get('endDate') || dates[dates.length - 1],
+		groupBy: searchParams.get('groupBy') || 'testSuite',
+		job: searchParams.get('job'),
+		metric: searchParams.get('metric') || 'duration',
+		startDate: searchParams.get('startDate') || getDefaultStartDate()
+	};
 
 	document.getElementById('usage-end-date').addEventListener(
 		'change',
