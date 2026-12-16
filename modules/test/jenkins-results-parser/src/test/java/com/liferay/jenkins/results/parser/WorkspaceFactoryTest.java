@@ -6,6 +6,7 @@
 package com.liferay.jenkins.results.parser;
 
 import java.util.Map;
+import java.util.Properties;
 
 import org.json.JSONArray;
 
@@ -31,10 +32,25 @@ public class WorkspaceFactoryTest
 			JenkinsResultsParserUtil.class, "_gitWorkingDirectoriesJSONArray",
 			null);
 
+		Map<String, WorkspaceGitRepository> workspaceGitRepositories =
+			ReflectionTestUtil.getFieldValue(
+				GitRepositoryFactory.class, "_workspaceGitRepositories");
+
+		workspaceGitRepositories.clear();
+
 		Map<String, Workspace> workspaces = ReflectionTestUtil.getFieldValue(
 			WorkspaceFactory.class, "_workspaces");
 
 		workspaces.clear();
+	}
+
+	@Test
+	public void testNewWorkspace() {
+		_testNewWorkspace(
+			DefaultWorkspace.class, "test-asah-acceptance-pullrequest");
+		_testNewWorkspace(
+			SubrepositoryWorkspace.class, RandomTestUtil.randomString());
+		_testNewWorkspace(SubrepositoryWorkspace.class, null);
 	}
 
 	@Test
@@ -68,6 +84,70 @@ public class WorkspaceFactoryTest
 		).putWorkspace(
 			Mockito.anyString(), Mockito.any()
 		);
+	}
+
+	private void _testNewWorkspace(Class<?> expectedClass, String jobName) {
+		Properties properties = new Properties();
+
+		properties.setProperty(
+			"workspace.repository.dir.names", RandomTestUtil.randomString());
+
+		JenkinsResultsParserUtil.setBuildProperties(properties);
+
+		BuildDatabaseUtil.setBuildDatabase(Mockito.mock(BuildDatabase.class));
+
+		ReflectionTestUtil.setFieldValue(
+			JenkinsResultsParserUtil.class, "_gitDirectoriesJSONArray",
+			new JSONArray());
+		ReflectionTestUtil.setFieldValue(
+			JenkinsResultsParserUtil.class, "_gitWorkingDirectoriesJSONArray",
+			new JSONArray());
+
+		WorkspaceGitRepository workspaceGitRepository = Mockito.mock(
+			WorkspaceGitRepository.class);
+
+		Mockito.doReturn(
+			RandomTestUtil.randomString()
+		).when(
+			workspaceGitRepository
+		).getDirectoryName();
+
+		Mockito.doReturn(
+			"com-liferay-osb-asah-private"
+		).when(
+			workspaceGitRepository
+		).getName();
+
+		String upstreamBranchName = RandomTestUtil.randomString();
+
+		Mockito.doReturn(
+			upstreamBranchName
+		).when(
+			workspaceGitRepository
+		).getUpstreamBranchName();
+
+		Map<String, WorkspaceGitRepository> workspaceGitRepositories =
+			ReflectionTestUtil.getFieldValue(
+				GitRepositoryFactory.class, "_workspaceGitRepositories");
+
+		workspaceGitRepositories.put(
+			"com-liferay-osb-asah-private", workspaceGitRepository);
+
+		Workspace workspace = WorkspaceFactory.newWorkspace(
+			"com-liferay-osb-asah-private", upstreamBranchName, jobName);
+
+		testEquals(expectedClass, workspace.getClass());
+
+		Map<String, Workspace> workspaces = ReflectionTestUtil.getFieldValue(
+			WorkspaceFactory.class, "_workspaces");
+
+		workspaces.clear();
+
+		workspace = WorkspaceFactory.newWorkspace(workspace.getJSONObject());
+
+		testEquals(expectedClass, workspace.getClass());
+
+		workspaces.clear();
 	}
 
 }
