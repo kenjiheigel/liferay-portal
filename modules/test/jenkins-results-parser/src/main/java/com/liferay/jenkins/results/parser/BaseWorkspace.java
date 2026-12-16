@@ -305,6 +305,8 @@ public abstract class BaseWorkspace implements Workspace {
 		jsonObject = new JSONObject();
 
 		jsonObject.put(
+			"job_name", jobName
+		).put(
 			"primary_repository_dir_name",
 			_primaryWorkspaceGitRepository.getDirectoryName()
 		).put(
