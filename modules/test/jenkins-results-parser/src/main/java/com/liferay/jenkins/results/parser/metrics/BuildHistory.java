@@ -23,7 +23,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.json.JSONArray;
-import org.json.JSONObject;
 
 /**
  * @author Kenji Heigel
@@ -38,10 +37,6 @@ public class BuildHistory {
 
 	public void addBuildJSONObject(BuildJSONObject buildJSONObject) {
 		_addData(buildJSONObject);
-
-		Timeline timeline = _getTimeline();
-
-		timeline.addData(buildJSONObject);
 	}
 
 	public void addBuildJSONObjects(
@@ -119,12 +114,6 @@ public class BuildHistory {
 		return table.getJSONArray(intervalDays, metricNames);
 	}
 
-	public JSONObject getTimelineJSONObject() {
-		Timeline timeline = _getTimeline();
-
-		return timeline.getJSONObject();
-	}
-
 	public Set<String> getTopLevelBuildURLs() {
 		return _topLevelBuildURLs;
 	}
@@ -183,24 +172,6 @@ public class BuildHistory {
 
 		private final String _string;
 
-	}
-
-	protected static JSONArray getTimeJSONArray(long duration, long startTime) {
-		int size = _getTimelineSize(duration);
-
-		long[] timeMillis = new long[size];
-
-		for (int i = 0; i < timeMillis.length; i++) {
-			if (i == 0) {
-				timeMillis[i] = startTime;
-
-				continue;
-			}
-
-			timeMillis[i] = timeMillis[i - 1] + (duration / size);
-		}
-
-		return new JSONArray(timeMillis);
 	}
 
 	protected class Table {
@@ -362,138 +333,6 @@ public class BuildHistory {
 
 	}
 
-	protected class Timeline {
-
-		public void addData(BuildJSONObject buildJSONObject) {
-			long buildStartTime = buildJSONObject.getStartTime();
-
-			int startIndex = _getIndex(buildStartTime);
-
-			long buildDuration = buildJSONObject.getDuration();
-
-			long relativeStartTime = buildStartTime - _startTime;
-
-			long relativeEndTime = relativeStartTime + buildDuration;
-
-			long timelineSamplePeriodMillis = TimeUnit.MINUTES.toMillis(
-				_TIMELINE_SAMPLE_PERIOD_MINUTES);
-
-			if ((relativeStartTime >
-					((_size - 1) * timelineSamplePeriodMillis)) ||
-				((relativeStartTime >
-					(startIndex * timelineSamplePeriodMillis)) &&
-				 (relativeEndTime <
-					 ((startIndex + 1) * timelineSamplePeriodMillis)))) {
-
-				return;
-			}
-
-			if (relativeEndTime > (startIndex * timelineSamplePeriodMillis)) {
-				int endIndex = _getIndex(buildStartTime + buildDuration);
-
-				if (startIndex < (_size - 1)) {
-					startIndex++;
-				}
-
-				for (int i = startIndex; i <= endIndex; i++) {
-					_buildCounts[i]++;
-
-					if (!containsTopLevelBuildURL(buildJSONObject.getURL())) {
-						continue;
-					}
-
-					_topLevelBuildCounts[i]++;
-				}
-
-				_totalBuildTime[startIndex] += buildDuration;
-
-				long queueDuration = buildJSONObject.getQueueDuration();
-
-				_totalQueueTime[startIndex] += queueDuration;
-
-				_buildCountsForAverage[startIndex]++;
-			}
-		}
-
-		public JSONObject getJSONObject() {
-			_calculateAverages();
-
-			JSONObject jsonObject = new JSONObject();
-
-			jsonObject.put(
-				"averageBuildTime", new JSONArray(_averageBuildTime)
-			).put(
-				"averageQueueTime", new JSONArray(_averageQueueTime)
-			).put(
-				"buildCounts", new JSONArray(_buildCounts)
-			).put(
-				"name", _name
-			).put(
-				"topLevelBuildCounts", new JSONArray(_topLevelBuildCounts)
-			);
-
-			return jsonObject;
-		}
-
-		protected Timeline() {
-			_size = _getTimelineSize(_duration);
-
-			_averageBuildTime = new long[_size];
-			_averageQueueTime = new long[_size];
-			_buildCounts = new long[_size];
-			_buildCountsForAverage = new long[_size];
-			_topLevelBuildCounts = new long[_size];
-			_totalBuildTime = new long[_size];
-			_totalQueueTime = new long[_size];
-		}
-
-		private void _calculateAverages() {
-			for (int i = 0; i < _size; i++) {
-				if (_buildCountsForAverage[i] == 0) {
-					_averageBuildTime[i] = 0;
-					_averageQueueTime[i] = 0;
-
-					continue;
-				}
-
-				_averageBuildTime[i] =
-					_totalBuildTime[i] / _buildCountsForAverage[i];
-				_averageQueueTime[i] =
-					_totalQueueTime[i] / _buildCountsForAverage[i];
-			}
-		}
-
-		private int _getIndex(long timeMillis) {
-			int index = (int)((timeMillis - _startTime) * _size / _duration);
-
-			if (index >= _size) {
-				return _size - 1;
-			}
-
-			if (index < 0) {
-				return 0;
-			}
-
-			return index;
-		}
-
-		private final long[] _averageBuildTime;
-		private final long[] _averageQueueTime;
-		private final long[] _buildCounts;
-		private final long[] _buildCountsForAverage;
-		private final int _size;
-		private final long[] _topLevelBuildCounts;
-		private final long[] _totalBuildTime;
-		private final long[] _totalQueueTime;
-
-	}
-
-	private static int _getTimelineSize(long duration) {
-		return (int)
-			(duration /
-				TimeUnit.MINUTES.toMillis(_TIMELINE_SAMPLE_PERIOD_MINUTES));
-	}
-
 	private void _addData(BuildJSONObject buildJSONObject) {
 		String dateString = buildJSONObject.getStartDateString();
 
@@ -622,14 +461,6 @@ public class BuildHistory {
 		return _table;
 	}
 
-	private Timeline _getTimeline() {
-		if (_timeline == null) {
-			_timeline = new Timeline();
-		}
-
-		return _timeline;
-	}
-
 	private Long _getTotalValue(
 		Map<String, Long> dailyValueMap, String... dateStrings) {
 
@@ -677,8 +508,6 @@ public class BuildHistory {
 		return arrays;
 	}
 
-	private static final long _TIMELINE_SAMPLE_PERIOD_MINUTES = 15;
-
 	private static final Pattern _jobURLPattern = Pattern.compile(
 		"https?://(?<masterHostname>test-\\d+-\\d+)(\\.liferay\\.com)?/job/" +
 			"(?<jobName>[^/]+)/?");
@@ -697,7 +526,6 @@ public class BuildHistory {
 	private final String _name;
 	private long _startTime;
 	private Table _table;
-	private Timeline _timeline;
 	private final Set<String> _topLevelBuildURLs = new HashSet<>();
 
 }
