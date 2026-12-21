@@ -332,7 +332,7 @@ To test the rules as the private repository runs them on `master-private`, copy 
 
 ### Measurements
 
-A change that can alter how long a run takes or how many tokens it uses, such as a new precondition, a narrower `## Match`, a different **Command**, or a change to a script, the runner's steps, or `pr-reviewer`, comes with numbers. Run `/pr-check` twice on each reference case below, once with the rules on the base branch and once with the change, and put both sets of numbers side by side in the pull request description. A number without its base run says nothing about the change.
+A change that can alter how long a run takes or how many tokens it uses, such as a new precondition, a narrower `## Match`, a different **Command**, or a change to a script, the runner's steps, or `pr-reviewer`, comes with numbers. Run `/pr-check` twice on each reference case below, once with the rules on the base branch and once with the change, and put both sets of numbers side by side in a comment on the pull request, since `/pr` keeps the description within 2000 characters. A number without its base run says nothing about the change.
 
 The reference cases keep every contributor's numbers comparable. Each is the commits of a merged ticket, copied with `git cherry-pick` onto `d62339a47ed32`, and each reaches a different part of a run:
 
