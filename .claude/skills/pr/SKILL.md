@@ -23,6 +23,8 @@ Below, `${BASE_BRANCH}` stands for that base branch, and `<repository>` stands f
 
 - The current branch is a development branch, not `${BASE_BRANCH}` or any other protected branch.
 
+- Every commit message the branch adds passes the wording check in [commit-message-wording.md](references/commit-message-wording.md), before `pr-check` runs and also when it is skipped, as its **Check** section describes. Decide **Security Mode** from the tickets before the check, since it sets who reads the messages, and the check can still turn it on.
+
 - The `pr-check` skill must pass. Skip only when `${ARGUMENTS}` contains `--skip-pr-check`. A skip requires a reason: take it from the text following the flag when present, otherwise prompt the user for one. The reason is recorded in the **PR Check** section, which is written for a skip rather than omitted. When `${ARGUMENTS}` contains `--skip-pr-reviewer`, pass the flag and the text following it to `pr-check`, which skips only its PR Reviewer validation.
 
 ## Input
@@ -45,7 +47,7 @@ Fetch the summary, security level, labels, and links of each ticket in the set o
 
 A security change must not stand out on the public pull request. Its title, body, and commit messages read like any other change to the same code, and the details of the vulnerability stay in the private ticket. Decide on every run whether the branch is a security change, and treat it as one, without asking the user, when either of these holds:
 
-- A commit message on the branch names a vulnerability, or the commit message report from `pr-check` flagged or noted it.
+- A commit message on the branch names a vulnerability, or the wording check under **Preconditions** flagged or noted it.
 - A ticket in the set has a security level, a label, or a link that marks it as a security finding, or a summary that describes a vulnerability.
 
 When neither holds but the diff adds or changes a permission or access check, input validation, escaping or sanitization, path handling, deserialization, or token or CSRF handling, ask the user whether the branch is a security change, since routine work touches this code too. Ask as well when in doubt. A false positive costs only a plainer description, while a miss can publish the details. Tell the user that security mode is on and which of these set it, and never say so in the PR.
@@ -83,7 +85,7 @@ The PR head is `<github-username>:<branch-name>` (the GitHub username is read fr
 
 ### Pushed Branch
 
-Push the current branch to the user's remote when it has not been pushed yet or when new local commits exist. Push only after the user approves the title and body, since a reword under **Pull Request** changes the commits.
+Push the current branch to the user's remote when it has not been pushed yet or when new local commits exist. Push only after the user approves the title and body, and only with `bash .claude/skills/pr/scripts/wording_gate.sh push`, adding `--force-with-lease` when the branch was rebased after an earlier push. [wording_gate.sh](scripts/wording_gate.sh) pushes only when the message of every commit the remote lacks has passed the wording check.
 
 ### Pull Request
 
@@ -136,28 +138,24 @@ When pr-check was skipped via `--skip-pr-check`, still write the section, but as
 
 The webhook applies the status and label when it processes the `pull_request` event for the newly opened PR, so no publish step is needed at creation. Use the `pr-check-publish` skill only to record a later pr-check run on an existing PR.
 
-In security mode, have a subagent write the title and the **What Is Being Fixed** and **How It Is Being Fixed** sections. Give it only the diff, this paragraph, and the titles of the commits that the commit message report from `pr-check` neither flagged nor noted and that the check below would not flag. The tickets, this session, and any flagged or noted title hold the details of the vulnerability, and an instruction to ignore what is already in context is no barrier. It describes the change the way the same diff would read as routine maintenance: the classes and methods it touches, how it changes them, and which test classes it adds, rather than the protection it adds or who may now do what. Under **What Is Being Fixed**, it says what the code now does, never what was wrong before. It takes each verb from the change itself rather than a stock phrase, and keeps every statement true, so that a change in behavior is never called a refactor. It leaves out how the defect could be exploited, what could reach it, what it allowed, any word that labels the change as a vulnerability fix, and any placeholder such as a pointer to the ticket.
+In security mode, have a subagent write the title and the **What Is Being Fixed** and **How It Is Being Fixed** sections. Give it only the diff, this paragraph, and the titles of the commits that the wording check neither flagged nor noted. The tickets, this session, and any flagged or noted title hold the details of the vulnerability, and an instruction to ignore what is already in context is no barrier. It describes the change the way the same diff would read as routine maintenance: the classes and methods it touches, how it changes them, and which test classes it adds, rather than the protection it adds or who may now do what. Under **What Is Being Fixed**, it says what the code now does, never what was wrong before. It takes each verb from the change itself rather than a stock phrase, and keeps every statement true, so that a change in behavior is never called a refactor. It leaves out how the defect could be exploited, what could reach it, what it allowed, any word that labels the change as a vulnerability fix, and any placeholder such as a pointer to the ticket.
 
-Before presenting the title and the body, check them and the summary of each ticket in the set for the details that **Security Changes** in [commit.md](../../rules/commit.md) says to leave out, and suggest a wording for each one that follows that section. In security mode, also flag any sentence that says what was wrong before the change, names a protection the change adds, or says who may now do what. When pr-check was skipped, check the message of every commit on the branch as well. Present the findings with the proposed title and body, together with any commit message report pr-check showed, and say that nothing here blocks the PR and that the user decides. In every mode, never copy a ticket summary into the title or the body. Never change a ticket, since the user changes it in Jira when they agree, and never copy a finding into the PR.
-
-In security mode, also have the same subagent propose a new message, written from the commit's diff alone and never from its current message, for each commit that has not been pushed yet and whose message the commit message report from `pr-check` flagged or noted, or the check above would flag. Reword a commit only once the user approves its new message, keep its tree unchanged, and run pr-check again before creating the PR, since its Results Summary names the SHA it tested. Leave pushed commits as they are.
+Write the title to `build/pr/title.txt` and the body to `build/pr/body.md` with a quoted heredoc, run `list` again, which now prints both, and check them with the wording check in [commit-message-wording.md](references/commit-message-wording.md) before presenting them. Redraft a flagged title or body rather than presenting it. For a noted one, show the suggested wording and ask whether to reword it or to keep it. Check the summary of each ticket in the set the same way, but only to tell the user, since the ticket stays private and never blocks the PR. In every mode, never copy a ticket summary into the title or the body. Never change a ticket, since the user changes it in Jira when they agree, and never copy a finding into the PR.
 
 Use a direct, to-the-point style. Avoid being verbose. Present the proposed title and body to the user before submitting, and proceed once they approve.
 
-Create the pull request with `--body-file`, or with `--body` from a quoted-heredoc variable; either keeps the marker's literal `!` off the command line, where it could otherwise trigger history expansion and corrupt the marker. Use `mktemp` for the file so it stays out of the working tree, and remove it afterward.
+Create the pull request only with `wording_gate.sh create`, which checks the title and the body again, and then runs `gh pr create` with `--body-file`, which keeps the marker's literal `!` off the command line. It refuses a text with no verdict, a flagged one, a noted one the user did not keep, and one that changed after its check. Git ignores `build`, so the files never reach a commit. Once `gh` accepts the text, the script deletes both files, so the next run never starts from a stale title or body. It keeps `build/pr/wording.json`, since the next push reuses its commit verdicts.
 
 ```bash
-body_file=$(mktemp)
-
-gh pr create \
+bash .claude/skills/pr/scripts/wording_gate.sh create \
 	--base "${BASE_BRANCH}" \
-	--body-file "${body_file}" \
+	--body-file build/pr/body.md \
 	--head <github-username>:<branch-name> \
 	--repo <target-org/repo> \
-	--title "<title>"
-
-rm "${body_file}"
+	--title-file build/pr/title.txt
 ```
+
+To change the title or the body of the pull request later, write the new text to the same file, starting from `gh pr view --json body,title` when only part of it changes, check it the same way, and run `bash .claude/skills/pr/scripts/wording_gate.sh edit`, with `--body-file build/pr/body.md`, `--title-file build/pr/title.txt`, or both, then `--repo <target-org/repo>` and the pull request number.
 
 ### Transitioned Jira Tickets
 

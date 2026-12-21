@@ -259,13 +259,6 @@ function main {
 
 	echo "pr-check run ${run_id}"
 
-	echo "These are the messages of the commits the branch adds:"
-
-	if ! git log --first-parent --format="commit %h%n%B" --no-merges --no-show-signature --reverse "${merge_base}..HEAD"
-	then
-		echo "Unable to read the commit messages"
-	fi
-
 	echo "BASE_BRANCH=${base_branch}"
 	echo "BASE_REF=${base_ref}"
 	echo "FORWARD_TIP=${forward_tip}"
