@@ -100,6 +100,20 @@ function _check_pull_request_text {
 	fi
 }
 
+function _check_test_info {
+	local lines=$(_get_test_info_lines)
+
+	if [[ -z ${lines} ]]
+	then
+		return 0
+	fi
+
+	echo "${lines}"
+	echo "Blocked: Leave each Jira ticket above out of \"@TestInfo\", since the annotation is public for good"
+
+	return 1
+}
+
 function _check_text {
 	if [[ ! -r ${2} ]]
 	then
@@ -320,8 +334,87 @@ function _get_scanned_text {
 	sed -e "/^\*\*pr-check:/,/<!-- pr-check /d" "${1}"
 }
 
+function _get_test_info_keys {
+	local commit=${1}
+	local sign=${2}
+
+	local diff=$(git show --format= --unified=100000 "${commit}" -- "*.java")
+
+	local file_lines=$(grep "^[ ${sign}]" <<< "${diff}")
+
+	local annotations
+
+	annotations=$(sed -e "/@TestInfo(/,/)/p" -n <<< "${file_lines}")
+
+	local changed_lines=$(grep "^[${sign}]" <<< "${annotations}")
+
+	grep --extended-regexp --only-matching "[A-Z][A-Z0-9]+-[0-9]+" <<< "${changed_lines}" | sort --unique
+}
+
+function _get_test_info_lines {
+	local commit
+
+	for commit in "${_COMMITS[@]}"
+	do
+		local added_keys=$(_get_test_info_keys "${commit}" "+")
+		local removed_keys=$(_get_test_info_keys "${commit}" "-")
+
+		local key
+
+		for key in ${added_keys}
+		do
+			if grep --line-regexp --quiet "${key}" <<< "${removed_keys}"
+			then
+				continue
+			fi
+
+			local reason=$(_get_ticket_block_reason "${key}")
+
+			if [[ -n ${reason} ]]
+			then
+				echo "Testinfo ${key} $(git rev-parse --short "${commit}") blocked: ${reason}"
+			fi
+		done
+	done
+}
+
 function _get_text_hash {
 	_get_scanned_text "${1}" | git hash-object --stdin
+}
+
+function _get_ticket_block_reason {
+	if [[ ${1} == LSV-* ]]
+	then
+		echo "LSV ticket"
+
+		return
+	fi
+
+	local credentials=()
+
+	if [[ -n ${JIRA_API_TOKEN} ]] && [[ -n ${JIRA_API_USER} ]]
+	then
+		credentials=(--user "${JIRA_API_USER}:${JIRA_API_TOKEN}")
+	fi
+
+	local level
+
+	level=$( \
+		curl \
+			--fail \
+			--max-time 10 \
+			--silent \
+			--url "https://liferay.atlassian.net/rest/api/3/issue/${1}?fields=security" \
+			"${credentials[@]}" | \
+		jq --raw-output '.fields.security.name // "none"')
+
+	if [[ -z ${level} ]]
+	then
+		echo "Jira does not return it, so set \"JIRA_API_USER\" and \"JIRA_API_TOKEN\"."
+	elif [[ ${level} != none ]]
+	then
+		echo "security level ${level}"
+	fi
 }
 
 function _get_title {
@@ -389,6 +482,8 @@ function _list {
 		echo ""
 	done
 
+	_get_test_info_lines
+
 	_list_file title "${PWD}/build/pr/title.txt"
 	_list_file body "${PWD}/build/pr/body.md"
 }
@@ -441,7 +536,15 @@ function _push {
 
 	_set_up_commits
 
-	_check_commits || _exit_blocked
+	local blocked=0
+
+	_check_commits || blocked=1
+	_check_test_info || blocked=1
+
+	if [ ${blocked} -eq 1 ]
+	then
+		_exit_blocked
+	fi
 
 	git push \
 		"${push_arguments[@]}" \

@@ -25,6 +25,8 @@ Below, `${BASE_BRANCH}` stands for that base branch, and `<repository>` stands f
 
 - Every commit message the branch adds passes the wording check in [commit-message-wording.md](references/commit-message-wording.md), before `pr-check` runs and also when it is skipped, as its **Check** section describes. Decide **Security Mode** from the tickets before the check, since it sets who reads the messages, and the check can still turn it on.
 
+- No `@TestInfo` the branch adds holds a ticket that `wording_gate.sh list` prints on a `Testinfo` line, since `push` refuses it.
+
 - The `pr-check` skill must pass. Skip only when `${ARGUMENTS}` contains `--skip-pr-check`. A skip requires a reason: take it from the text following the flag when present, otherwise prompt the user for one. The reason is recorded in the **PR Check** section, which is written for a skip rather than omitted. When `${ARGUMENTS}` contains `--skip-pr-reviewer`, pass the flag and the text following it to `pr-check`, which skips only its PR Reviewer validation.
 
 ## Input
