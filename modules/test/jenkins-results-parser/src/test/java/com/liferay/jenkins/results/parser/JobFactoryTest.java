@@ -78,6 +78,21 @@ public class JobFactoryTest extends com.liferay.jenkins.results.parser.Test {
 		PullRequestPortalTopLevelBuild pullRequestPortalTopLevelBuild =
 			Mockito.mock(PullRequestPortalTopLevelBuild.class);
 
+		Mockito.doReturn(
+			"liferay-portal"
+		).when(
+			pullRequestPortalTopLevelBuild
+		).getBaseGitRepositoryName();
+
+		Mockito.doReturn(
+			"master"
+		).when(
+			pullRequestPortalTopLevelBuild
+		).getPortalUpstreamBranchName();
+
+		_testNewJob(
+			"liferay-portal", job, "master", pullRequestPortalTopLevelBuild);
+
 		String portalUpstreamBranchName = RandomTestUtil.randomString();
 
 		Mockito.doReturn(
@@ -87,10 +102,36 @@ public class JobFactoryTest extends com.liferay.jenkins.results.parser.Test {
 		).getPortalUpstreamBranchName();
 
 		_testNewJob(
-			job, portalUpstreamBranchName, pullRequestPortalTopLevelBuild);
+			null, job, portalUpstreamBranchName,
+			pullRequestPortalTopLevelBuild);
+
+		SourceFormatBuild sourceFormatBuild = Mockito.mock(
+			SourceFormatBuild.class);
+
+		Mockito.doReturn(
+			"liferay-portal-ee"
+		).when(
+			sourceFormatBuild
+		).getBaseGitRepositoryName();
+
+		Mockito.doReturn(
+			"master"
+		).when(
+			sourceFormatBuild
+		).getBranchName();
+
+		_testNewJob("liferay-portal-ee", job, "master", sourceFormatBuild);
 
 		UpstreamPortalTopLevelBuild upstreamPortalTopLevelBuild = Mockito.mock(
 			UpstreamPortalTopLevelBuild.class);
+
+		Mockito.doReturn(
+			"master"
+		).when(
+			upstreamPortalTopLevelBuild
+		).getBranchName();
+
+		_testNewJob(null, job, "master", upstreamPortalTopLevelBuild);
 
 		String branchName = RandomTestUtil.randomString() + "-private";
 
@@ -100,7 +141,7 @@ public class JobFactoryTest extends com.liferay.jenkins.results.parser.Test {
 			upstreamPortalTopLevelBuild
 		).getBranchName();
 
-		_testNewJob(job, branchName, upstreamPortalTopLevelBuild);
+		_testNewJob(null, job, branchName, upstreamPortalTopLevelBuild);
 	}
 
 	@Test
@@ -254,7 +295,8 @@ public class JobFactoryTest extends com.liferay.jenkins.results.parser.Test {
 	}
 
 	private void _testNewJob(
-		Job job, String portalUpstreamBranchName, TopLevelBuild topLevelBuild) {
+		String gitRepositoryName, Job job, String portalUpstreamBranchName,
+		TopLevelBuild topLevelBuild) {
 
 		Mockito.doReturn(
 			topLevelBuild
@@ -268,9 +310,18 @@ public class JobFactoryTest extends com.liferay.jenkins.results.parser.Test {
 
 			testSame(job, JobFactory.newJob(topLevelBuild));
 
-			gitWorkingDirectoryFactoryMockedStatic.verify(
-				() -> GitWorkingDirectoryFactory.newPortalGitWorkingDirectory(
-					portalUpstreamBranchName));
+			if (gitRepositoryName == null) {
+				gitWorkingDirectoryFactoryMockedStatic.verify(
+					() ->
+						GitWorkingDirectoryFactory.newPortalGitWorkingDirectory(
+							portalUpstreamBranchName));
+			}
+			else {
+				gitWorkingDirectoryFactoryMockedStatic.verify(
+					() ->
+						GitWorkingDirectoryFactory.newPortalGitWorkingDirectory(
+							portalUpstreamBranchName, gitRepositoryName));
+			}
 		}
 	}
 
