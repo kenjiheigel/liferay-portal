@@ -229,6 +229,12 @@ public class JenkinsResultsParserUtilTest
 	}
 
 	@Test
+	public void testGetCIProperty() throws Exception {
+		_testGetCIProperty("liferay-portal");
+		_testGetCIProperty("liferay-portal-ee");
+	}
+
+	@Test
 	public void testGetCohortName() {
 		Environment environment = mockEnvironment();
 
@@ -869,6 +875,44 @@ public class JenkinsResultsParserUtilTest
 				null,
 				JenkinsResultsParserUtil.getPortalBundleS3ObjectPath(
 					portalBranchName, portalGitCommit));
+		}
+	}
+
+	@Test
+	public void testGetPortalRepositoryName() {
+		String branchName = RandomTestUtil.randomString();
+
+		_testGetPortalRepositoryName("master", "liferay-portal", "master", "");
+		_testGetPortalRepositoryName(
+			"master", "liferay-portal", branchName, "liferay-portal-ee");
+		_testGetPortalRepositoryName(
+			"master", "liferay-portal-ee", "master", "liferay-portal-ee");
+		_testGetPortalRepositoryName(
+			branchName, "liferay-portal-ee", "master", "liferay-portal");
+
+		String portalRepositoryName = RandomTestUtil.randomString();
+
+		_testGetPortalRepositoryName(
+			branchName, portalRepositoryName, branchName, portalRepositoryName);
+
+		try (MockedStatic<JenkinsResultsParserUtil>
+				jenkinsResultsParserUtilMockedStatic = Mockito.mockStatic(
+					JenkinsResultsParserUtil.class,
+					Mockito.CALLS_REAL_METHODS)) {
+
+			jenkinsResultsParserUtilMockedStatic.when(
+				() -> JenkinsResultsParserUtil.getBuildProperty(
+					Mockito.anyString(), Mockito.<String>any())
+			).thenThrow(
+				new IOException()
+			);
+
+			testEquals(
+				"liferay-portal",
+				JenkinsResultsParserUtil.getPortalRepositoryName("master"));
+			testEquals(
+				"liferay-portal-ee",
+				JenkinsResultsParserUtil.getPortalRepositoryName(branchName));
 		}
 	}
 
@@ -2041,6 +2085,43 @@ public class JenkinsResultsParserUtilTest
 		}
 	}
 
+	private void _testGetCIProperty(String portalRepositoryName)
+		throws Exception {
+
+		Properties buildProperties = new Properties();
+
+		String branchName = RandomTestUtil.randomString();
+
+		buildProperties.setProperty(
+			"portal.repository[" + branchName + "]", portalRepositoryName);
+
+		JenkinsResultsParserUtil.setBuildProperties(buildProperties);
+
+		mockURLReaders();
+
+		String repositoryName = "com-liferay-" + RandomTestUtil.randomString();
+
+		setURLReaderOutput(
+			"",
+			JenkinsResultsParserUtil.combine(
+				"/liferay/", repositoryName, "/", branchName,
+				"/ci.properties"));
+
+		String key = RandomTestUtil.randomString();
+		String value = RandomTestUtil.randomString();
+
+		setURLReaderOutput(
+			key + "=" + value,
+			JenkinsResultsParserUtil.combine(
+				"/liferay/", portalRepositoryName, "/", branchName,
+				"/ci.properties"));
+
+		testEquals(
+			value,
+			JenkinsResultsParserUtil.getCIProperty(
+				branchName, key, repositoryName));
+	}
+
 	private void _testGetJobVariant(
 		String expectedJobVariant, String name, String value) {
 
@@ -2067,6 +2148,23 @@ public class JenkinsResultsParserUtilTest
 						)
 					)
 				)));
+	}
+
+	private void _testGetPortalRepositoryName(
+		String branchName, String expectedPortalRepositoryName,
+		String portalRepositoryBranchName, String portalRepositoryName) {
+
+		Properties buildProperties = new Properties();
+
+		buildProperties.setProperty(
+			"portal.repository[" + portalRepositoryBranchName + "]",
+			portalRepositoryName);
+
+		JenkinsResultsParserUtil.setBuildProperties(buildProperties);
+
+		testEquals(
+			expectedPortalRepositoryName,
+			JenkinsResultsParserUtil.getPortalRepositoryName(branchName));
 	}
 
 	private void _testGetProperty(
