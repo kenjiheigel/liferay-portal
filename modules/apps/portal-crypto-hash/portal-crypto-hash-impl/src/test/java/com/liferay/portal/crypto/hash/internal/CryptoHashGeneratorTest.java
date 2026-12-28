@@ -42,6 +42,7 @@ import org.osgi.framework.ServiceRegistration;
 /**
  * @author Arthur Chan
  * @author Carlos Sierra Andrés
+ * @author Kenji Heigel
  */
 public class CryptoHashGeneratorTest {
 
