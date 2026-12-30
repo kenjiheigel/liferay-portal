@@ -44,27 +44,38 @@ public class PortalWorkspaceGitRepositoryTest
 			"portal.latest.bundle.version[7.0.x]", "version.2");
 		buildProperties.setProperty(
 			"portal.latest.bundle.version[master]", "version.1");
+		buildProperties.setProperty(
+			"portal.test.properties[test.repository.name][liferay-portal-ee]",
+			"liferay-portal-ee");
+		buildProperties.setProperty(
+			"portal.test.properties[test.repository.name][liferay-portal]",
+			"liferay-portal");
 
 		JenkinsResultsParserUtil.setBuildProperties(buildProperties);
 
 		Map<String, String> environmentMap = Collections.emptyMap();
 
 		_testGetPortalTestProperties(
-			"url.0", "version.0", environmentMap, null);
+			"url.0", "version.0", environmentMap, "liferay-portal", null);
 		_testGetPortalTestProperties(
-			"url.1", "version.1", environmentMap, "master");
+			"url.1", "version.1", environmentMap, "liferay-portal", "master");
 		_testGetPortalTestProperties(
-			"url.2", "version.2", environmentMap, "7.0.x");
+			"url.2", "version.2", environmentMap, "liferay-portal", "7.0.x");
 
 		environmentMap = Collections.singletonMap(
 			"PORTAL_LATEST_BUNDLE_VERSION", "version.env");
 
 		_testGetPortalTestProperties(
-			"url.env", "version.env", environmentMap, null);
+			"url.env", "version.env", environmentMap, "liferay-portal", null);
 		_testGetPortalTestProperties(
-			"url.env", "version.env", environmentMap, "7.0.x");
+			"url.env", "version.env", environmentMap, "liferay-portal",
+			"7.0.x");
 		_testGetPortalTestProperties(
-			"url.env", "version.env", environmentMap, "master");
+			"url.env", "version.env", environmentMap, "liferay-portal",
+			"master");
+		_testGetPortalTestProperties(
+			"url.env", "version.env", environmentMap, "liferay-portal-ee",
+			"master");
 	}
 
 	@Test
@@ -228,13 +239,20 @@ public class PortalWorkspaceGitRepositoryTest
 
 	private void _testGetPortalTestProperties(
 			String bundleURL, String bundleVersion,
-			Map<String, String> environmentMap, String upstreamBranchName)
+			Map<String, String> environmentMap, String repositoryName,
+			String upstreamBranchName)
 		throws Exception {
 
 		mockEnvironment(environmentMap);
 
 		PortalWorkspaceGitRepository portalWorkspaceGitRepository =
 			_newPortalWorkspaceGitRepository();
+
+		Mockito.doReturn(
+			repositoryName
+		).when(
+			portalWorkspaceGitRepository
+		).getName();
 
 		Mockito.doReturn(
 			upstreamBranchName
@@ -253,6 +271,9 @@ public class PortalWorkspaceGitRepositoryTest
 			bundleVersion,
 			portalTestProperties.getProperty(
 				"test.released.release.bundle.version"));
+		Assert.assertEquals(
+			repositoryName,
+			portalTestProperties.getProperty("test.repository.name"));
 	}
 
 	private void _testSetUp(boolean snapshot) throws Exception {
