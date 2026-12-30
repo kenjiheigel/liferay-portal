@@ -7,6 +7,8 @@ package com.liferay.jenkins.results.parser;
 
 import java.io.File;
 
+import java.util.Properties;
+
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
@@ -131,6 +133,12 @@ public class GitWorkingDirectoryTest
 		).getUpstreamGitRemote();
 	}
 
+	@Test
+	public void testGetRemoteGitRepositoryName() {
+		_testGetRemoteGitRepositoryName("liferay-portal");
+		_testGetRemoteGitRepositoryName("liferay-portal-ee");
+	}
+
 	@Rule
 	public TemporaryFolder temporaryFolder = new TemporaryFolder();
 
@@ -218,6 +226,36 @@ public class GitWorkingDirectoryTest
 		);
 
 		return gitWorkingDirectory;
+	}
+
+	private void _testGetRemoteGitRepositoryName(String portalRepositoryName) {
+		Properties buildProperties = new Properties();
+
+		buildProperties.setProperty(
+			"portal.repository[master]", portalRepositoryName);
+
+		JenkinsResultsParserUtil.setBuildProperties(buildProperties);
+
+		GitWorkingDirectory gitWorkingDirectory = Mockito.mock(
+			GitWorkingDirectory.class);
+
+		Mockito.doReturn(
+			"liferay-portal-ee"
+		).when(
+			gitWorkingDirectory
+		).getGitRepositoryName();
+
+		Mockito.doReturn(
+			"master"
+		).when(
+			gitWorkingDirectory
+		).getUpstreamBranchName();
+
+		testEquals(
+			portalRepositoryName,
+			ReflectionTestUtil.invoke(
+				gitWorkingDirectory, "_getRemoteGitRepositoryName",
+				new Class<?>[0]));
 	}
 
 	private static final String _LOCAL_BRANCH_SHA = "abcdef1234567890";
