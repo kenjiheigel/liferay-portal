@@ -66,13 +66,13 @@ public class PortalWorkspaceGitRepositoryTest
 			"PORTAL_LATEST_BUNDLE_VERSION", "version.env");
 
 		_testGetPortalTestProperties(
-			"url.env", "version.env", environmentMap, "liferay-portal", null);
-		_testGetPortalTestProperties(
 			"url.env", "version.env", environmentMap, "liferay-portal",
 			"7.0.x");
 		_testGetPortalTestProperties(
 			"url.env", "version.env", environmentMap, "liferay-portal",
 			"master");
+		_testGetPortalTestProperties(
+			"url.env", "version.env", environmentMap, "liferay-portal", null);
 		_testGetPortalTestProperties(
 			"url.env", "version.env", environmentMap, "liferay-portal-ee",
 			"master");
